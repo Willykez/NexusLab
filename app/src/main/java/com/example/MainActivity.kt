@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -43,6 +45,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -63,8 +66,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.data.NexusRepository
 import com.example.core.data.NexusViewModel
 import com.example.core.data.ThemeMode
+import com.example.core.database.ChannelEntity
+import com.example.core.database.LiveSessionEntity
+import com.example.core.database.MemberEntity
 import com.example.core.designsystem.CosmicCyan
 import com.example.core.designsystem.CosmicViolet
 import com.example.core.designsystem.NexusCosmicBackground
@@ -72,7 +79,10 @@ import com.example.feature.auth.InviteGateScreen
 import com.example.feature.connect.ConnectScreen
 import com.example.feature.connect.MessagingScreen
 import com.example.feature.explore.ExploreScreen
+import com.example.feature.explore.ProjectDetailScreen
 import com.example.feature.home.HomeScreen
+import com.example.feature.home.NotificationsSheet
+import com.example.feature.live.DirectCallScreen
 import com.example.feature.live.LiveLobbyScreen
 import com.example.feature.live.LiveStageRoomScreen
 import com.example.feature.live.VideoMeetingRoomScreen
@@ -152,6 +162,8 @@ private fun NexusLabApp(
     val experiments by vm.experiments.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
     val allTasks by vm.allTasks.collectAsStateWithLifecycle()
+    val allDesigns by vm.allDesigns.collectAsStateWithLifecycle()
+    val thoughts by vm.thoughts.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
@@ -167,15 +179,145 @@ private fun NexusLabApp(
     var currentTab by remember { mutableStateOf(TopDestination.HOME) }
     var openChannelId by remember { mutableStateOf<String?>(null) }
     var openLiveSessionId by remember { mutableStateOf<String?>(null) }
+    var openProjectId by remember { mutableStateOf<String?>(null) }
+    var activeCall by remember { mutableStateOf<Pair<MemberEntity, Boolean>?>(null) }
+    var showNotifications by remember { mutableStateOf(false) }
+    var exploreInitialTab by remember { mutableStateOf<String?>(null) }
+    var pendingSwitchSession by remember { mutableStateOf<LiveSessionEntity?>(null) }
+
+    val findPeerForChannel: (ChannelEntity) -> MemberEntity? = { ch ->
+        if (!ch.isDirectMessage) null
+        else members.firstOrNull {
+            !it.isCurrentUser && (
+                ch.id.equals("dm-${it.username}", ignoreCase = true) ||
+                    ch.name.equals(it.fullName, ignoreCase = true) ||
+                    ch.name.equals(it.username, ignoreCase = true)
+                )
+        }
+    }
+
+    val handleOpenLiveSession: (String) -> Unit = { sessionId ->
+        val target = liveSessions.firstOrNull { it.id == sessionId }
+        if (target != null && target.status == "LIVE") {
+            val conflicting = liveSessions.firstOrNull {
+                it.status == "LIVE" && it.id != target.id &&
+                    NexusRepository.parseCsv(it.participantIdsCsv).contains(currentUser.id)
+            }
+            if (conflicting != null) {
+                pendingSwitchSession = target
+            } else {
+                vm.joinOrSwitchLiveSession(target) { joinedId -> openLiveSessionId = joinedId }
+            }
+        } else {
+            openLiveSessionId = sessionId
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 720.dp
         val activeChannel = channels.firstOrNull { it.id == openChannelId }
         val activeLiveSession = liveSessions.firstOrNull { it.id == openLiveSessionId }
+        val openProject = projects.firstOrNull { it.id == openProjectId }
+        val callState = activeCall
 
-        if (!isExpanded && activeChannel != null && activeLiveSession == null) {
+        // 1:1 Voice / Video Call overlay (highest priority)
+        if (callState != null) {
+            val (peer, isVideo) = callState
+            DirectCallScreen(
+                peer = peer,
+                currentUser = currentUser,
+                initialVideo = isVideo,
+                onEndCall = { finalVideo, durationSec ->
+                    vm.logDirectCall(peer, finalVideo, durationSec)
+                    activeCall = null
+                }
+            )
+            return@BoxWithConstraints
+        }
+
+        // Live Room / Video Meeting overlay
+        if (activeLiveSession != null) {
+            if (activeLiveSession.type == "VIDEO") {
+                VideoMeetingRoomScreen(
+                    session = activeLiveSession,
+                    currentUser = currentUser,
+                    members = members,
+                    canModerate = canModerateLive,
+                    onBack = { openLiveSessionId = null },
+                    onEndSession = {
+                        vm.endLiveSession(activeLiveSession)
+                        openLiveSessionId = null
+                    }
+                )
+            } else {
+                LiveStageRoomScreen(
+                    session = activeLiveSession,
+                    currentUser = currentUser,
+                    members = members,
+                    canModerate = canModerateLive,
+                    onBack = { openLiveSessionId = null },
+                    onSaveNotes = { vm.updateLiveNotes(activeLiveSession, it) },
+                    onEndSession = {
+                        vm.endLiveSession(activeLiveSession)
+                        openLiveSessionId = null
+                    }
+                )
+            }
+            return@BoxWithConstraints
+        }
+
+        // GitHub-style Project Repository Detail overlay
+        if (openProject != null) {
+            val projFiles by remember(openProject.id) { vm.observeProjectFiles(openProject.id) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val projCommits by remember(openProject.id) { vm.observeProjectCommits(openProject.id) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val projDesigns by remember(openProject.id) { vm.observeProjectDesigns(openProject.id) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val projTasks = remember(allTasks, openProject.id) {
+                allTasks.filter { it.projectId == openProject.id }
+            }
+            ProjectDetailScreen(
+                project = openProject,
+                files = projFiles,
+                tasks = projTasks,
+                designs = projDesigns,
+                commits = projCommits,
+                members = members,
+                currentUser = currentUser,
+                onBack = { openProjectId = null },
+                onToggleStar = { vm.toggleProjectStar(openProject) },
+                onCreateFile = { path, lang, content, msg ->
+                    vm.createProjectFile(openProject.id, path, lang, content, msg)
+                },
+                onCreateTask = { title, assignee, priority, desc, labels ->
+                    vm.createTask(openProject.id, title, assignee, priority, desc, labels)
+                },
+                onCycleTaskStatus = { vm.cycleTaskStatus(it) },
+                onDeleteTask = { vm.deleteTask(it) },
+                onCreateDesign = { title, category, screenName, spec, accentHex ->
+                    vm.createProjectDesign(openProject.id, title, category, screenName, spec, accentHex)
+                },
+                onToggleDesignLike = { vm.toggleDesignLike(it) },
+                onCycleDesignStatus = { vm.cycleDesignStatus(it) },
+                onStartStandup = { title ->
+                    vm.startQuickLiveSession(title, "VIDEO") { id ->
+                        openProjectId = null
+                        openLiveSessionId = id
+                    }
+                },
+                onCallMember = { member, isVideo ->
+                    openProjectId = null
+                    activeCall = member to isVideo
+                }
+            )
+            return@BoxWithConstraints
+        }
+
+        if (!isExpanded && activeChannel != null) {
             val msgs by remember(activeChannel.id) { vm.observeChannelMessages(activeChannel.id) }
                 .collectAsStateWithLifecycle(initialValue = emptyList())
+            val dmPeer = remember(activeChannel, members) { findPeerForChannel(activeChannel) }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -192,31 +334,8 @@ private fun NexusLabApp(
                     onToggleBookmark = { msg -> vm.toggleBookmark(msg) },
                     observeThreadReplies = { vm.observeThreadReplies(it) },
                     onStartVideoCall = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } },
-                    onStartVoiceStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } }
-                )
-            }
-            return@BoxWithConstraints
-        }
-
-        if (activeLiveSession != null) {
-            if (activeLiveSession.type == "VIDEO") {
-                VideoMeetingRoomScreen(
-                    session = activeLiveSession,
-                    currentUser = currentUser,
-                    members = members,
-                    canModerate = canModerateLive,
-                    onBack = { openLiveSessionId = null },
-                    onEndSession = { vm.endLiveSession(activeLiveSession) }
-                )
-            } else {
-                LiveStageRoomScreen(
-                    session = activeLiveSession,
-                    currentUser = currentUser,
-                    members = members,
-                    canModerate = canModerateLive,
-                    onBack = { openLiveSessionId = null },
-                    onSaveNotes = { vm.updateLiveNotes(activeLiveSession, it) },
-                    onEndSession = { vm.endLiveSession(activeLiveSession) }
+                    onStartVoiceStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } },
+                    onStartDirectCall = if (dmPeer != null) { isVideo -> activeCall = dmPeer to isVideo } else null
                 )
             }
             return@BoxWithConstraints
@@ -228,6 +347,7 @@ private fun NexusLabApp(
                     TopDestination.HOME -> HomeScreen(
                         community = activeCommunity,
                         memberCount = members.size,
+                        members = members,
                         memberNames = members.map { it.username.ifBlank { it.fullName } },
                         channelCount = channels.count { !it.isDirectMessage },
                         ideaCount = ideas.size,
@@ -237,7 +357,8 @@ private fun NexusLabApp(
                         liveSessions = liveSessions,
                         upcomingEvents = events,
                         recentMessages = allMessages.filter { it.parentMessageId == null },
-                        onOpenLiveSession = { openLiveSessionId = it },
+                        latestThought = thoughts.firstOrNull(),
+                        onOpenLiveSession = handleOpenLiveSession,
                         onStartQuickVideo = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } },
                         onOpenChannel = {
                             vm.clearChannelUnread(it)
@@ -246,19 +367,29 @@ private fun NexusLabApp(
                         },
                         onNavigateToConnect = { currentTab = TopDestination.CONNECT },
                         onNavigateToExplore = { currentTab = TopDestination.EXPLORE },
+                        onNavigateToThoughts = {
+                            exploreInitialTab = "THOUGHTS"
+                            currentTab = TopDestination.EXPLORE
+                        },
+                        onNavigateToProjects = {
+                            exploreInitialTab = "PROJECTS"
+                            currentTab = TopDestination.EXPLORE
+                        },
                         onNavigateToLive = { currentTab = TopDestination.LIVE },
                         onNavigateToProfile = { currentTab = TopDestination.PROFILE },
                         onSyncNow = { vm.flushLocalQueue() },
-                        onMarkNotificationsRead = { vm.markAllNotificationsRead() }
+                        onOpenNotifications = { showNotifications = true }
                     )
                     TopDestination.CONNECT -> {
                         if (isExpanded) {
                             val paneChannel = activeChannel ?: channels.firstOrNull()
+                            val panePeer = remember(paneChannel, members) { paneChannel?.let(findPeerForChannel) }
                             Row(modifier = Modifier.fillMaxSize()) {
                                 Box(modifier = Modifier.width(320.dp).fillMaxHeight()) {
                                     ConnectScreen(
                                         spaces = spaces,
                                         channels = channels,
+                                        members = members,
                                         canCreateChannel = canCreateChannel,
                                         selectedChannelId = paneChannel?.id,
                                         onSelectChannel = {
@@ -267,7 +398,8 @@ private fun NexusLabApp(
                                         },
                                         onCreateChannel = { sp, n, d, t, priv -> vm.createChannel(sp, n, d, t, priv) },
                                         onStartQuickVideo = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } },
-                                        onStartQuickStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } }
+                                        onStartQuickStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } },
+                                        onCallMember = { member, isVideo -> activeCall = member to isVideo }
                                     )
                                 }
                                 VerticalDivider(color = NexusTheme.colors.glassBorder)
@@ -286,7 +418,8 @@ private fun NexusLabApp(
                                             onToggleBookmark = { msg -> vm.toggleBookmark(msg) },
                                             observeThreadReplies = { vm.observeThreadReplies(it) },
                                             onStartVideoCall = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } },
-                                            onStartVoiceStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } }
+                                            onStartVoiceStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } },
+                                            onStartDirectCall = if (panePeer != null) { isVideo -> activeCall = panePeer to isVideo } else null
                                         )
                                     }
                                 }
@@ -295,6 +428,7 @@ private fun NexusLabApp(
                             ConnectScreen(
                                 spaces = spaces,
                                 channels = channels,
+                                members = members,
                                 canCreateChannel = canCreateChannel,
                                 onSelectChannel = {
                                     vm.clearChannelUnread(it)
@@ -302,14 +436,17 @@ private fun NexusLabApp(
                                 },
                                 onCreateChannel = { sp, n, d, t, priv -> vm.createChannel(sp, n, d, t, priv) },
                                 onStartQuickVideo = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } },
-                                onStartQuickStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } }
+                                onStartQuickStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } },
+                                onCallMember = { member, isVideo -> activeCall = member to isVideo }
                             )
                         }
                     }
                     TopDestination.LIVE -> LiveLobbyScreen(
                         sessions = liveSessions,
+                        members = members,
+                        currentUserId = currentUser.id,
                         memberNames = members.map { it.username.ifBlank { it.fullName } },
-                        onOpenSession = { openLiveSessionId = it },
+                        onOpenSession = handleOpenLiveSession,
                         onCreateSession = { title, desc, type, now -> vm.createLiveSession(title, desc, type, now) },
                         onQuickStartVideo = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } },
                         onQuickStartStage = { title -> vm.startQuickLiveSession(title, "STAGE") { openLiveSessionId = it } }
@@ -320,9 +457,14 @@ private fun NexusLabApp(
                         experiments = experiments,
                         projects = projects,
                         allTasks = allTasks,
+                        allDesigns = allDesigns,
+                        thoughts = thoughts,
                         events = events,
                         memberNames = members.map { it.username.ifBlank { it.fullName } },
+                        initialTabName = exploreInitialTab,
+                        onInitialTabConsumed = { exploreInitialTab = null },
                         observeIdeaComments = { vm.observeIdeaComments(it) },
+                        observeThoughtReplies = { vm.observeThoughtReplies(it) },
                         onVoteIdea = { idea, dir -> vm.voteIdea(idea, dir) },
                         onCreateIdea = { t, d, tags -> vm.createIdea(t, d, tags) },
                         onAddIdeaComment = { idea, text -> vm.addIdeaComment(idea, text) },
@@ -331,10 +473,16 @@ private fun NexusLabApp(
                         onSaveArticle = { ex, t, s, c, b, r -> vm.saveArticle(ex, t, s, c, b, r) },
                         onRestoreArticleVersion = { art, body, from -> vm.restoreArticleVersion(art, body, from) },
                         onCreateExperiment = { t, d, l, f, c -> vm.createExperiment(t, d, l, f, c) },
+                        onOpenProject = { openProjectId = it.id },
+                        onToggleProjectStar = { vm.toggleProjectStar(it) },
                         onCreateTask = { pid, t, a, p -> vm.createTask(pid, t, a, p) },
                         onCycleTaskStatus = { vm.cycleTaskStatus(it) },
+                        onCreateThought = { cat, body -> vm.createThought(cat, body) },
+                        onToggleThoughtLike = { vm.toggleThoughtLike(it) },
+                        onToggleThoughtBookmark = { vm.toggleThoughtBookmark(it) },
+                        onAddThoughtReply = { th, text -> vm.addThoughtReply(th, text) },
                         onToggleEventRsvp = { vm.toggleEventRegistration(it) },
-                        onOpenLiveSession = { openLiveSessionId = it },
+                        onOpenLiveSession = handleOpenLiveSession,
                         onStartProjectStandup = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } }
                     )
                     TopDestination.PROFILE -> ProfileScreen(
@@ -354,7 +502,8 @@ private fun NexusLabApp(
                         onCreateInvitation = { email, role -> vm.createInvitation(email, role) },
                         onRevokeInvitation = { vm.revokeInvitation(it) },
                         onFlushSyncQueue = { vm.flushLocalQueue() },
-                        onLockToInviteGate = { vm.lockToInviteGate() }
+                        onLockToInviteGate = { vm.lockToInviteGate() },
+                        onCallMember = { member, isVideo -> activeCall = member to isVideo }
                     )
                 }
             }
@@ -405,6 +554,84 @@ private fun NexusLabApp(
                     }
                 }
             }
+        }
+
+        if (showNotifications) {
+            NotificationsSheet(
+                notifications = notifications,
+                onDismiss = { showNotifications = false },
+                onTapNotification = { notif ->
+                    vm.markNotificationRead(notif.id)
+                    showNotifications = false
+                    when (notif.targetType.uppercase()) {
+                        "LIVE" -> {
+                            val id = notif.targetId.ifBlank {
+                                liveSessions.firstOrNull { it.status == "LIVE" }?.id.orEmpty()
+                            }
+                            if (id.isNotBlank()) handleOpenLiveSession(id) else currentTab = TopDestination.LIVE
+                        }
+                        "CHANNEL", "CALL", "MESSAGE" -> {
+                            if (notif.targetId.isNotBlank() && channels.any { it.id == notif.targetId }) {
+                                vm.clearChannelUnread(notif.targetId)
+                                openChannelId = notif.targetId
+                            }
+                            currentTab = TopDestination.CONNECT
+                        }
+                        "PROJECT" -> {
+                            if (notif.targetId.isNotBlank() && projects.any { it.id == notif.targetId }) {
+                                openProjectId = notif.targetId
+                            } else {
+                                exploreInitialTab = "PROJECTS"
+                                currentTab = TopDestination.EXPLORE
+                            }
+                        }
+                        "THOUGHT" -> {
+                            exploreInitialTab = "THOUGHTS"
+                            currentTab = TopDestination.EXPLORE
+                        }
+                        "IDEA" -> {
+                            exploreInitialTab = "IDEAS"
+                            currentTab = TopDestination.EXPLORE
+                        }
+                        "EVENT" -> {
+                            exploreInitialTab = "EVENTS"
+                            currentTab = TopDestination.EXPLORE
+                        }
+                        else -> currentTab = TopDestination.HOME
+                    }
+                },
+                onMarkAllRead = { vm.markAllNotificationsRead() },
+                onClearRead = { vm.clearReadNotifications() }
+            )
+        }
+
+        val switchTarget = pendingSwitchSession
+        if (switchTarget != null) {
+            val currentRoom = liveSessions.firstOrNull {
+                it.status == "LIVE" && it.id != switchTarget.id &&
+                    NexusRepository.parseCsv(it.participantIdsCsv).contains(currentUser.id)
+            }
+            AlertDialog(
+                onDismissRequest = { pendingSwitchSession = null },
+                title = { Text("Switch live room?") },
+                text = {
+                    Text(
+                        "You can only be active in one live room at a time. Joining \"${switchTarget.title}\" will move you out of \"${currentRoom?.title ?: "your current room"}\"."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingSwitchSession = null
+                            vm.joinOrSwitchLiveSession(switchTarget) { id -> openLiveSessionId = id }
+                        },
+                        modifier = Modifier.testTag("confirm_switch_live_room_button")
+                    ) { Text("Switch Room") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingSwitchSession = null }) { Text("Stay") }
+                }
+            )
         }
     }
 }

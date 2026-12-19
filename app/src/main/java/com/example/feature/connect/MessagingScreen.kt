@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
@@ -104,7 +105,8 @@ fun MessagingScreen(
     onToggleBookmark: (MessageEntity) -> Unit,
     observeThreadReplies: (String) -> Flow<List<MessageEntity>>,
     onStartVideoCall: (String) -> Unit = {},
-    onStartVoiceStage: (String) -> Unit = {}
+    onStartVoiceStage: (String) -> Unit = {},
+    onStartDirectCall: ((Boolean) -> Unit)? = null
 ) {
     if (showBackButton) {
         BackHandler { onBack() }
@@ -167,13 +169,29 @@ fun MessagingScreen(
                     )
                 }
                 IconButton(
-                    onClick = { onStartVoiceStage("${channel.name} Voice Room") },
+                    onClick = {
+                        if (channel.isDirectMessage && onStartDirectCall != null) {
+                            onStartDirectCall(false)
+                        } else {
+                            onStartVoiceStage("${channel.name} Voice Room")
+                        }
+                    },
                     modifier = Modifier.testTag("messaging_voice_call_button")
                 ) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = "Start voice talk", tint = CosmicViolet)
+                    Icon(
+                        imageVector = if (channel.isDirectMessage) Icons.Rounded.Call else Icons.Rounded.GraphicEq,
+                        contentDescription = if (channel.isDirectMessage) "Voice call ${channel.name}" else "Start voice talk",
+                        tint = if (channel.isDirectMessage) nc.accentMint else CosmicViolet
+                    )
                 }
                 IconButton(
-                    onClick = { onStartVideoCall("${channel.name} Video Call") },
+                    onClick = {
+                        if (channel.isDirectMessage && onStartDirectCall != null) {
+                            onStartDirectCall(true)
+                        } else {
+                            onStartVideoCall("${channel.name} Video Call")
+                        }
+                    },
                     modifier = Modifier.testTag("messaging_video_call_button")
                 ) {
                     Icon(Icons.Rounded.Videocam, contentDescription = "Start video call", tint = CosmicCyan)
@@ -304,7 +322,7 @@ fun MessagingScreen(
                         }
                         Spacer(Modifier.weight(1f))
                         Text(
-                            text = "Offline-first · queued in Room",
+                            text = "Saved locally · ready to sync",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

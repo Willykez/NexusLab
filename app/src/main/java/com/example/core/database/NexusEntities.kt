@@ -100,6 +100,7 @@ data class LiveSessionEntity(
     val scheduledAt: Long,
     val participantCount: Int,
     val speakerCount: Int,
+    val participantIdsCsv: String = "",
     val notes: String = ""
 )
 
@@ -169,6 +170,13 @@ data class ProjectEntity(
     val repositoryUrl: String,
     val milestoneTitle: String,
     val contributorCount: Int,
+    val defaultBranch: String = "main",
+    val primaryLanguage: String = "Kotlin",
+    val starsCount: Int = 5,
+    val watchersCount: Int = 5,
+    val isStarred: Boolean = false,
+    val license: String = "MIT",
+    val readmeMarkdown: String = "",
     val updatedAt: Long
 )
 
@@ -180,6 +188,78 @@ data class ProjectTaskEntity(
     val assigneeName: String,
     val status: String,
     val priority: Int,
+    val description: String = "",
+    val labels: String = "",
+    val createdAt: Long,
+    val updatedAt: Long = createdAt
+)
+
+@Entity(tableName = "project_files")
+data class ProjectFileEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val path: String,
+    val name: String,
+    val isDirectory: Boolean = false,
+    val language: String = "Kotlin",
+    val content: String = "",
+    val sizeLabel: String = "",
+    val lastCommitMsg: String = "",
+    val updatedAt: Long
+)
+
+@Entity(tableName = "project_commits")
+data class ProjectCommitEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val shortHash: String,
+    val authorName: String,
+    val message: String,
+    val branch: String = "main",
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val createdAt: Long
+)
+
+@Entity(tableName = "project_designs")
+data class ProjectDesignEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val title: String,
+    val category: String, // Screen, Component, Tokens, Flow, Architecture
+    val screenName: String,
+    val status: String, // Approved, In Review, Draft
+    val authorName: String,
+    val specSummary: String,
+    val accentHex: Long = 0xFF8B5CF6,
+    val likes: Int = 0,
+    val isLiked: Boolean = false,
+    val updatedAt: Long
+)
+
+@Entity(tableName = "thoughts")
+data class ThoughtEntity(
+    @PrimaryKey val id: String,
+    val communityId: String,
+    val authorId: String,
+    val authorName: String,
+    val authorHandle: String,
+    val category: String, // Architecture, Insight, Lesson, Design, Shipping
+    val body: String,
+    val likesCount: Int = 0,
+    val isLiked: Boolean = false,
+    val isBookmarked: Boolean = false,
+    val replyCount: Int = 0,
+    val createdAt: Long
+)
+
+@Entity(tableName = "thought_replies")
+data class ThoughtReplyEntity(
+    @PrimaryKey val id: String,
+    val thoughtId: String,
+    val authorName: String,
+    val authorHandle: String,
+    val content: String,
     val createdAt: Long
 )
 
@@ -203,7 +283,9 @@ data class NotificationEntity(
     val communityId: String,
     val title: String,
     val body: String,
-    val type: String,
+    val type: String, // LIVE, MESSAGE, PROJECT, THOUGHT, CALL, EVENT, IDEA
+    val targetType: String = "",
+    val targetId: String = "",
     val isRead: Boolean = false,
     val createdAt: Long
 )

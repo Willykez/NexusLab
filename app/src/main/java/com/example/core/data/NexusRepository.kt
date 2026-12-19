@@ -15,9 +15,14 @@ import com.example.core.database.MessageEntity
 import com.example.core.database.NexusDao
 import com.example.core.database.NotificationEntity
 import com.example.core.database.PendingOperationEntity
+import com.example.core.database.ProjectCommitEntity
+import com.example.core.database.ProjectDesignEntity
 import com.example.core.database.ProjectEntity
+import com.example.core.database.ProjectFileEntity
 import com.example.core.database.ProjectTaskEntity
 import com.example.core.database.SpaceEntity
+import com.example.core.database.ThoughtEntity
+import com.example.core.database.ThoughtReplyEntity
 import com.example.core.model.NexusError
 import com.example.core.model.NexusResult
 import com.example.core.model.TaskStatus
@@ -51,6 +56,12 @@ class NexusRepository(private val dao: NexusDao) {
     fun observeExperiments(communityId: String): Flow<List<ExperimentEntity>> = dao.observeExperiments(communityId)
     fun observeProjects(communityId: String): Flow<List<ProjectEntity>> = dao.observeProjects(communityId)
     fun observeAllTasks(): Flow<List<ProjectTaskEntity>> = dao.observeAllTasks()
+    fun observeProjectFiles(projectId: String): Flow<List<ProjectFileEntity>> = dao.observeProjectFiles(projectId)
+    fun observeProjectCommits(projectId: String): Flow<List<ProjectCommitEntity>> = dao.observeProjectCommits(projectId)
+    fun observeProjectDesigns(projectId: String): Flow<List<ProjectDesignEntity>> = dao.observeProjectDesigns(projectId)
+    fun observeAllProjectDesigns(): Flow<List<ProjectDesignEntity>> = dao.observeAllProjectDesigns()
+    fun observeThoughts(communityId: String): Flow<List<ThoughtEntity>> = dao.observeThoughts(communityId)
+    fun observeThoughtReplies(thoughtId: String): Flow<List<ThoughtReplyEntity>> = dao.observeThoughtReplies(thoughtId)
     fun observeEvents(communityId: String): Flow<List<EventEntity>> = dao.observeEvents(communityId)
     fun observeNotifications(communityId: String): Flow<List<NotificationEntity>> = dao.observeNotifications(communityId)
     fun observeAuditLogs(communityId: String): Flow<List<AuditLogEntity>> = dao.observeAuditLogs(communityId)
@@ -163,6 +174,13 @@ class NexusRepository(private val dao: NexusDao) {
         return NexusResult.Success(entity)
     }
 
+    suspend fun findMemberActiveLiveSession(communityId: String, memberId: String): LiveSessionEntity? {
+        return dao.getActiveLiveSessions(communityId).firstOrNull { session ->
+            val ids = parseCsv(session.participantIdsCsv)
+            memberId == session.hostId || memberId in ids
+        }
+    }
+
     suspend fun createLiveSession(
         communityId: String,
         host: MemberEntity,
@@ -172,12 +190,20 @@ class NexusRepository(private val dao: NexusDao) {
         startNow: Boolean
     ): NexusResult<LiveSessionEntity> {
         if (title.trim().isBlank()) return NexusResult.Failure(NexusError.Validation("Session title is required."))
+        if (startNow) {
+            val activeConflict = findMemberActiveLiveSession(communityId, host.id)
+            if (activeConflict != null) {
+                return NexusResult.Failure(
+                    NexusError.Validation("You're already live in \"${activeConflict.title}\". Leave or end it before starting another.")
+                )
+            }
+        }
         val now = System.currentTimeMillis()
         val entity = LiveSessionEntity(
             id = "live-${UUID.randomUUID()}",
             communityId = communityId,
             hostId = host.id,
-            hostName = host.fullName,
+            hostName = "${host.fullName} (${host.username})",
             title = title.trim(),
             description = description.trim().ifBlank { "Live collaborative engineering session." },
             type = type,
@@ -185,10 +211,61 @@ class NexusRepository(private val dao: NexusDao) {
             scheduledAt = if (startNow) now else now + 3_600_000L,
             participantCount = 1,
             speakerCount = 1,
+            participantIdsCsv = host.id,
             notes = ""
         )
         dao.upsertLiveSession(entity)
+        addNotification(
+            communityId = communityId,
+            title = if (startNow) "Live ${type.lowercase().replaceFirstChar { it.uppercase() }} Started" else "Session Scheduled",
+            body = "${host.username.ifBlank { host.fullName }} created \"${entity.title}\".",
+            type = "LIVE",
+            targetType = "LIVE",
+            targetId = entity.id
+        )
         return NexusResult.Success(entity)
+    }
+
+    suspend fun joinOrSwitchLiveSession(
+        communityId: String,
+        targetSession: LiveSessionEntity,
+        member: MemberEntity
+    ): LiveSessionEntity {
+        // Remove member from any other active LIVE session so nobody is live in two places at once.
+        val activeSessions = dao.getActiveLiveSessions(communityId)
+        for (other in activeSessions) {
+            if (other.id == targetSession.id) continue
+            val othersIds = parseCsv(other.participantIdsCsv).toMutableList()
+            if (othersIds.remove(member.id)) {
+                dao.upsertLiveSession(
+                    other.copy(
+                        participantIdsCsv = othersIds.joinToString(","),
+                        participantCount = othersIds.size.coerceAtLeast(if (other.hostId == member.id) 0 else 1)
+                    )
+                )
+            }
+        }
+        val currentIds = parseCsv(targetSession.participantIdsCsv).toMutableSet()
+        currentIds.add(member.id)
+        val updated = targetSession.copy(
+            participantIdsCsv = currentIds.joinToString(","),
+            participantCount = currentIds.size
+        )
+        dao.upsertLiveSession(updated)
+        return updated
+    }
+
+    suspend fun leaveLiveSession(session: LiveSessionEntity, member: MemberEntity) {
+        if (session.status != "LIVE") return
+        val ids = parseCsv(session.participantIdsCsv).toMutableList()
+        if (ids.remove(member.id)) {
+            dao.upsertLiveSession(
+                session.copy(
+                    participantIdsCsv = ids.joinToString(","),
+                    participantCount = ids.size
+                )
+            )
+        }
     }
 
     suspend fun updateLiveNotes(session: LiveSessionEntity, notes: String) {
@@ -196,7 +273,44 @@ class NexusRepository(private val dao: NexusDao) {
     }
 
     suspend fun endLiveSession(session: LiveSessionEntity) {
-        dao.upsertLiveSession(session.copy(status = "ENDED"))
+        dao.upsertLiveSession(session.copy(status = "ENDED", participantCount = parseCsv(session.participantIdsCsv).size))
+    }
+
+    suspend fun logDirectCall(
+        communityId: String,
+        caller: MemberEntity,
+        peer: MemberEntity,
+        isVideo: Boolean,
+        durationSeconds: Int
+    ) {
+        val dmChannelId = "dm-${peer.username.lowercase()}"
+        val mins = durationSeconds / 60
+        val secs = durationSeconds % 60
+        val durLabel = if (durationSeconds <= 0) "missed / cancelled" else "%02d:%02d".format(mins, secs)
+        val kind = if (isVideo) "Video call" else "Voice call"
+        val now = System.currentTimeMillis()
+        val msg = MessageEntity(
+            id = "call-${UUID.randomUUID()}",
+            communityId = communityId,
+            channelId = dmChannelId,
+            senderId = caller.id,
+            senderName = "${caller.fullName} (${caller.username})",
+            senderRole = caller.role,
+            content = "$kind with @${peer.username} · $durLabel",
+            clientMessageId = UUID.randomUUID().toString(),
+            syncState = "SYNCED",
+            createdAt = now
+        )
+        dao.upsertMessage(msg)
+        dao.updateChannelPreview(dmChannelId, "$kind · $durLabel", now)
+        addNotification(
+            communityId = communityId,
+            title = "$kind · ${peer.username}",
+            body = "Call duration: $durLabel",
+            type = "CALL",
+            targetType = "CHANNEL",
+            targetId = dmChannelId
+        )
     }
 
     suspend fun createIdea(
@@ -357,8 +471,29 @@ class NexusRepository(private val dao: NexusDao) {
         return NexusResult.Success(entity)
     }
 
-    suspend fun createTask(projectId: String, title: String, assigneeName: String, priority: Int) {
+    suspend fun toggleProjectStar(project: ProjectEntity) {
+        val nextStarred = !project.isStarred
+        val delta = if (nextStarred) 1 else -1
+        dao.upsertProject(
+            project.copy(
+                isStarred = nextStarred,
+                starsCount = (project.starsCount + delta).coerceAtLeast(0),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun createTask(
+        projectId: String,
+        communityId: String,
+        title: String,
+        assigneeName: String,
+        priority: Int,
+        description: String = "",
+        labels: String = ""
+    ) {
         if (title.trim().isBlank()) return
+        val now = System.currentTimeMillis()
         dao.upsertTask(
             ProjectTaskEntity(
                 id = "task-${UUID.randomUUID()}",
@@ -367,14 +502,192 @@ class NexusRepository(private val dao: NexusDao) {
                 assigneeName = assigneeName.ifBlank { "Unassigned" },
                 status = "TODO",
                 priority = priority,
-                createdAt = System.currentTimeMillis()
+                description = description.trim(),
+                labels = labels.trim(),
+                createdAt = now,
+                updatedAt = now
             )
+        )
+        addNotification(
+            communityId = communityId,
+            title = "New Issue Added",
+            body = "\"${title.trim()}\" assigned to ${assigneeName.ifBlank { "Unassigned" }}.",
+            type = "PROJECT",
+            targetType = "PROJECT",
+            targetId = projectId
         )
     }
 
     suspend fun cycleTaskStatus(task: ProjectTaskEntity) {
         val next = runCatching { TaskStatus.valueOf(task.status) }.getOrDefault(TaskStatus.TODO).next()
-        dao.upsertTask(task.copy(status = next.name))
+        dao.upsertTask(task.copy(status = next.name, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteTask(taskId: String) {
+        dao.deleteTaskById(taskId)
+    }
+
+    suspend fun createProjectDesign(
+        projectId: String,
+        communityId: String,
+        title: String,
+        category: String,
+        screenName: String,
+        specSummary: String,
+        author: MemberEntity,
+        accentHex: Long
+    ) {
+        if (title.trim().isBlank()) return
+        val now = System.currentTimeMillis()
+        dao.upsertProjectDesign(
+            ProjectDesignEntity(
+                id = "des-${UUID.randomUUID()}",
+                projectId = projectId,
+                title = title.trim(),
+                category = category,
+                screenName = screenName.trim().ifBlank { "ScreenSpec" },
+                status = "Draft",
+                authorName = "${author.fullName} (${author.username})",
+                specSummary = specSummary.trim().ifBlank { "Design specification entry." },
+                accentHex = accentHex,
+                likes = 1,
+                isLiked = true,
+                updatedAt = now
+            )
+        )
+        addNotification(
+            communityId = communityId,
+            title = "New Design Spec",
+            body = "${author.username} added \"${title.trim()}\".",
+            type = "PROJECT",
+            targetType = "PROJECT",
+            targetId = projectId
+        )
+    }
+
+    suspend fun toggleDesignLike(design: ProjectDesignEntity) {
+        val next = !design.isLiked
+        dao.upsertProjectDesign(
+            design.copy(
+                isLiked = next,
+                likes = (design.likes + if (next) 1 else -1).coerceAtLeast(0)
+            )
+        )
+    }
+
+    suspend fun cycleDesignStatus(design: ProjectDesignEntity) {
+        val next = when (design.status) {
+            "Draft" -> "In Review"
+            "In Review" -> "Approved"
+            else -> "Draft"
+        }
+        dao.upsertProjectDesign(design.copy(status = next, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun createProjectFile(
+        projectId: String,
+        path: String,
+        language: String,
+        content: String,
+        commitMsg: String,
+        author: MemberEntity
+    ) {
+        val cleanPath = path.trim().trimStart('/')
+        if (cleanPath.isBlank()) return
+        val name = cleanPath.substringAfterLast('/')
+        val now = System.currentTimeMillis()
+        val sizeKb = "%.1f KB".format((content.toByteArray().size / 1024f).coerceAtLeast(0.1f))
+        dao.upsertProjectFile(
+            ProjectFileEntity(
+                id = "pf-${UUID.randomUUID()}",
+                projectId = projectId,
+                path = cleanPath,
+                name = name,
+                isDirectory = false,
+                language = language,
+                content = content,
+                sizeLabel = sizeKb,
+                lastCommitMsg = commitMsg.ifBlank { "feat: add $name" },
+                updatedAt = now
+            )
+        )
+        dao.upsertProjectCommit(
+            ProjectCommitEntity(
+                id = "cm-${UUID.randomUUID()}",
+                projectId = projectId,
+                shortHash = UUID.randomUUID().toString().take(7),
+                authorName = "${author.fullName} (${author.username})",
+                message = commitMsg.ifBlank { "feat: add $name" },
+                branch = "main",
+                additions = content.lines().size,
+                deletions = 0,
+                createdAt = now
+            )
+        )
+    }
+
+    suspend fun createThought(
+        communityId: String,
+        author: MemberEntity,
+        category: String,
+        body: String
+    ): NexusResult<ThoughtEntity> {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return NexusResult.Failure(NexusError.Validation("Write a thought or insight first."))
+        val entity = ThoughtEntity(
+            id = "th-${UUID.randomUUID()}",
+            communityId = communityId,
+            authorId = author.id,
+            authorName = author.fullName,
+            authorHandle = author.username,
+            category = category.ifBlank { "Insight" },
+            body = trimmed,
+            likesCount = 1,
+            isLiked = true,
+            isBookmarked = false,
+            replyCount = 0,
+            createdAt = System.currentTimeMillis()
+        )
+        dao.upsertThought(entity)
+        addNotification(
+            communityId = communityId,
+            title = "New Thought · ${author.username}",
+            body = trimmed.take(90),
+            type = "THOUGHT",
+            targetType = "THOUGHT",
+            targetId = entity.id
+        )
+        return NexusResult.Success(entity)
+    }
+
+    suspend fun toggleThoughtLike(thought: ThoughtEntity) {
+        val next = !thought.isLiked
+        dao.upsertThought(
+            thought.copy(
+                isLiked = next,
+                likesCount = (thought.likesCount + if (next) 1 else -1).coerceAtLeast(0)
+            )
+        )
+    }
+
+    suspend fun toggleThoughtBookmark(thought: ThoughtEntity) {
+        dao.upsertThought(thought.copy(isBookmarked = !thought.isBookmarked))
+    }
+
+    suspend fun addThoughtReply(thought: ThoughtEntity, author: MemberEntity, content: String) {
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return
+        dao.upsertThoughtReply(
+            ThoughtReplyEntity(
+                id = UUID.randomUUID().toString(),
+                thoughtId = thought.id,
+                authorName = author.fullName,
+                authorHandle = author.username,
+                content = trimmed,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        dao.upsertThought(thought.copy(replyCount = thought.replyCount + 1))
     }
 
     suspend fun toggleEventRegistration(event: EventEntity) {
@@ -383,8 +696,39 @@ class NexusRepository(private val dao: NexusDao) {
         dao.upsertEvent(event.copy(isRegistered = newState, registeredCount = count))
     }
 
+    suspend fun addNotification(
+        communityId: String,
+        title: String,
+        body: String,
+        type: String,
+        targetType: String = "",
+        targetId: String = ""
+    ) {
+        dao.upsertNotification(
+            NotificationEntity(
+                id = "notif-${UUID.randomUUID()}",
+                communityId = communityId,
+                title = title,
+                body = body,
+                type = type,
+                targetType = targetType,
+                targetId = targetId,
+                isRead = false,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun markNotificationRead(id: String) {
+        dao.markNotificationRead(id)
+    }
+
     suspend fun markAllNotificationsRead(communityId: String) {
         dao.markAllNotificationsRead(communityId)
+    }
+
+    suspend fun clearReadNotifications(communityId: String) {
+        dao.clearReadNotifications(communityId)
     }
 
     suspend fun updateProfile(member: MemberEntity, bio: String, timezone: String) {
@@ -512,6 +856,9 @@ class NexusRepository(private val dao: NexusDao) {
     }
 
     companion object {
+        fun parseCsv(csv: String): List<String> =
+            csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
         fun parseReactions(serialized: String): Map<String, Pair<Int, Boolean>> {
             if (serialized.isBlank()) return emptyMap()
             return serialized.split("|").mapNotNull { entry ->

@@ -22,12 +22,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.database.ProjectDesignEntity
 import com.example.core.database.ProjectEntity
 import com.example.core.database.ProjectTaskEntity
 import com.example.core.designsystem.NexusAvatarStack
@@ -49,31 +58,39 @@ import com.example.core.designsystem.NexusBadge
 import com.example.core.designsystem.NexusEmptyState
 import com.example.core.designsystem.NexusGlassCard
 import com.example.core.designsystem.NexusGradientPillButton
+import com.example.core.designsystem.formatRelativeTime
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NexusTheme
 
 @Composable
 internal fun ExploreProjectsTab(
     projects: List<ProjectEntity>,
     allTasks: List<ProjectTaskEntity>,
+    allDesigns: List<ProjectDesignEntity>,
     teamList: List<String>,
     searchQuery: String,
+    onOpenProject: (ProjectEntity) -> Unit,
+    onToggleStar: (ProjectEntity) -> Unit,
     onAddTask: (ProjectEntity) -> Unit,
     onCycleTaskStatus: (ProjectTaskEntity) -> Unit,
     onCommentProject: (ProjectEntity) -> Unit,
     onStartProjectStandup: (String) -> Unit
 ) {
     val nc = NexusTheme.colors
-    var taskStatusFilter by remember { mutableStateOf("ALL") }
+    var statusFilter by remember { mutableStateOf("ALL") }
 
     val totalDone = remember(allTasks) { allTasks.count { it.status == "DONE" } }
     val totalProgress = if (allTasks.isEmpty()) 0f else totalDone.toFloat() / allTasks.size.toFloat()
 
-    val filteredProjects = remember(projects, searchQuery) {
+    val filteredProjects = remember(projects, searchQuery, statusFilter) {
         projects.filter { p ->
-            searchQuery.isBlank() ||
+            val matchStatus = statusFilter == "ALL" || p.status == statusFilter
+            val matchQuery = searchQuery.isBlank() ||
                 p.name.contains(searchQuery, true) ||
                 p.description.contains(searchQuery, true) ||
+                p.primaryLanguage.contains(searchQuery, true) ||
                 p.milestoneTitle.contains(searchQuery, true)
+            matchStatus && matchQuery
         }
     }
 
@@ -82,63 +99,34 @@ internal fun ExploreProjectsTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Portfolio Summary Card
+        // Portfolio Delivery Card
         item {
-            NexusGlassCard(
-                borderColor = nc.accentMint.copy(alpha = 0.45f),
-                contentPadding = 15.dp
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            NexusGlassCard(borderColor = nc.accentMint.copy(alpha = 0.45f), contentPadding = 15.dp) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
-                        Text(
-                            text = "Sprint Delivery",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${(totalProgress * 100).toInt()}% Complete",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                        Text("Repositories & Sprint Delivery", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${projects.size} Repos · ${(totalProgress * 100).toInt()}% Done", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground)
                     }
-                    NexusBadge(
-                        label = "$totalDone / ${allTasks.size} DONE",
-                        color = nc.accentMint,
-                        containerColor = nc.mintMuted
-                    )
+                    NexusBadge(label = "$totalDone / ${allTasks.size} CLOSED", color = nc.accentMint, containerColor = nc.mintMuted)
                 }
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { totalProgress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
                     color = nc.accentMint,
                     trackColor = nc.subtleFill
                 )
             }
         }
 
-        // Task Status Filter Bar
+        // Repository filter chips
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("ALL", "TODO", "IN_PROGRESS", "REVIEW", "DONE").forEach { st ->
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ALL", "ACTIVE", "PLANNING", "COMPLETED").forEach { st ->
                     FilterChip(
-                        selected = taskStatusFilter == st,
-                        onClick = { taskStatusFilter = st },
-                        label = {
-                            Text(if (st == "ALL") "All" else st.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() })
-                        }
+                        selected = statusFilter == st,
+                        onClick = { statusFilter = st },
+                        label = { Text(if (st == "ALL") "All Repos" else st.lowercase().replaceFirstChar { it.uppercase() }) }
                     )
                 }
             }
@@ -148,132 +136,107 @@ internal fun ExploreProjectsTab(
             item {
                 NexusEmptyState(
                     icon = Icons.Rounded.FolderCopy,
-                    title = "No matching projects",
+                    title = "No matching repositories",
                     subtitle = "Convert an idea into a project or adjust your search filter."
                 )
             }
         } else {
             items(filteredProjects, key = { it.id }) { project ->
                 val pTasks = allTasks.filter { it.projectId == project.id }
-                val visibleTasks = pTasks.filter { taskStatusFilter == "ALL" || it.status == taskStatusFilter }
+                val openCount = pTasks.count { it.status != "DONE" && it.status != "CANCELLED" }
                 val doneCount = pTasks.count { it.status == "DONE" }
+                val designCount = allDesigns.count { it.projectId == project.id }
                 val progress = if (pTasks.isEmpty()) 0f else doneCount.toFloat() / pTasks.size.toFloat()
 
-                NexusGlassCard(contentPadding = 15.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        NexusBadge(
-                            label = project.status,
-                            color = if (project.status == "ACTIVE") nc.accentMint else nc.accentAmber,
-                            containerColor = if (project.status == "ACTIVE") nc.mintMuted else nc.amberMuted
-                        )
-                        Text(
-                            project.milestoneTitle,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = nc.accentCyan
-                        )
+                NexusGlassCard(
+                    onClick = { onOpenProject(project) },
+                    contentPadding = 15.dp
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = project.repositoryUrl.substringBeforeLast('/').ifBlank { "dizmacy-developers" },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = project.name,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = nc.accentViolet),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = { onToggleStar(project) }) {
+                            Icon(
+                                imageVector = if (project.isStarred) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                                contentDescription = "Star ${project.name}",
+                                tint = if (project.isStarred) nc.accentAmber else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        project.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(project.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(project.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        NexusAvatarStack(
-                            names = teamList.take(project.contributorCount.coerceIn(1, teamList.size)),
-                            avatarSize = 26.dp
-                        )
-                        Text(
-                            "${(progress * 100).toInt()}% ($doneCount/${pTasks.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = nc.accentMint
-                        )
+                    // Repo stats row (GitHub style)
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        NexusBadge(label = project.primaryLanguage, color = nc.accentCyan, containerColor = nc.cyanMuted)
+                        NexusBadge(label = project.defaultBranch, color = nc.accentViolet, containerColor = nc.violetMuted, icon = Icons.Rounded.AccountTree)
+                        NexusBadge(label = "${project.starsCount}", color = nc.accentAmber, containerColor = nc.amberMuted, icon = Icons.Rounded.Star)
+                        NexusBadge(label = "$openCount open", color = nc.accentMint, containerColor = nc.mintMuted, icon = Icons.Rounded.BugReport)
+                        NexusBadge(label = "$designCount specs", color = nc.accentPink, containerColor = nc.pinkMuted, icon = Icons.Rounded.Palette)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = nc.accentMint,
-                        trackColor = nc.subtleFill
-                    )
+                    Spacer(Modifier.height(10.dp))
 
-                    Spacer(Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        visibleTasks.forEach { task ->
-                            val (taskColor, taskBg) = when (task.status) {
-                                "DONE" -> nc.accentMint to nc.mintMuted
-                                "IN_PROGRESS" -> nc.accentCyan to nc.cyanMuted
-                                "REVIEW" -> nc.accentAmber to nc.amberMuted
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant to nc.subtleFill
-                            }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NexusAvatarStack(names = teamList.take(project.contributorCount.coerceIn(1, teamList.size)), avatarSize = 24.dp)
+                            Text("Updated ${formatRelativeTime(project.updatedAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Explore Repo", style = MaterialTheme.typography.labelSmall.copy(color = nc.accentCyan, fontWeight = FontWeight.SemiBold))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = nc.accentCyan, modifier = Modifier.size(14.dp))
+                        }
+                    }
+
+                    if (pTasks.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                            color = nc.accentMint,
+                            trackColor = nc.subtleFill
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // Top 2 active tasks quick preview
+                        pTasks.filter { it.status != "DONE" }.take(2).forEach { task ->
+                            val dotColor = if (task.status == "IN_PROGRESS") nc.accentCyan else nc.accentAmber
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .padding(vertical = 3.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(nc.subtleFill)
-                                    .border(1.dp, nc.subtleBorder, RoundedCornerShape(12.dp))
+                                    .border(1.dp, nc.subtleBorder, RoundedCornerShape(10.dp))
                                     .clickable { onCycleTaskStatus(task) }
-                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(taskColor)
-                                    )
-                                    Column {
-                                        Text(
-                                            task.title,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                        Text(
-                                            task.assigneeName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+                                    Text(task.title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                NexusBadge(
-                                    label = task.status.replace("_", " "),
-                                    color = taskColor,
-                                    containerColor = taskBg
-                                )
+                                Text(task.status.replace("_", " "), style = MaterialTheme.typography.labelSmall.copy(color = dotColor, fontWeight = FontWeight.SemiBold))
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(onClick = { onAddTask(project) }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Task", style = MaterialTheme.typography.labelSmall)
+                            Text("Issue", style = MaterialTheme.typography.labelSmall)
                         }
                         OutlinedButton(onClick = { onCommentProject(project) }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))

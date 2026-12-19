@@ -29,9 +29,11 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -93,7 +95,8 @@ fun ProfileScreen(
     onCreateInvitation: (email: String, role: String) -> Unit,
     onRevokeInvitation: (InvitationEntity) -> Unit,
     onFlushSyncQueue: () -> Unit,
-    onLockToInviteGate: () -> Unit
+    onLockToInviteGate: () -> Unit,
+    onCallMember: (MemberEntity, Boolean) -> Unit = { _, _ -> }
 ) {
     val nc = NexusTheme.colors
     val isAdmin = currentUser.role.lowercase() in setOf("owner", "admin")
@@ -266,7 +269,7 @@ fun ProfileScreen(
                         Column {
                             Text("Offline Sync Queue (${pendingOps.size})", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Supabase & LiveKit env keys pending in .env",
+                                "Local-first mode active · cloud sync optional",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -333,6 +336,32 @@ fun ProfileScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2
                             )
+                        }
+                    }
+                    if (member.id != currentUser.id) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onCallMember(member, false) },
+                                modifier = Modifier.testTag("profile_voice_call_${member.username.lowercase()}")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Call,
+                                    contentDescription = "Voice call ${member.fullName}",
+                                    tint = nc.accentMint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onCallMember(member, true) },
+                                modifier = Modifier.testTag("profile_video_call_${member.username.lowercase()}")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Videocam,
+                                    contentDescription = "Video call ${member.fullName}",
+                                    tint = nc.accentCyan,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }

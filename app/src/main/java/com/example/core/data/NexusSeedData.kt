@@ -380,12 +380,13 @@ object NexusSeedData {
                     hostId = "mem-willykez",
                     hostName = "Elia Mwenda (WILLYKEZ)",
                     title = "PostgreSQL RLS Deep Dive & Tenant Isolation",
-                    description = "Walkthrough with DIZAKI, MCHIBULA, GALAXY & ZAWADI on non-recursive SECURITY DEFINER helpers.",
+                    description = "Walkthrough with MCHIBULA & ZAWADI on non-recursive SECURITY DEFINER helpers and safe migration ordering.",
                     type = "STAGE",
                     status = "LIVE",
                     scheduledAt = now - 20 * 60_000L,
-                    participantCount = 5,
-                    speakerCount = 3,
+                    participantCount = 3,
+                    speakerCount = 2,
+                    participantIdsCsv = "mem-willykez,mem-mchibula,mem-zawadi",
                     notes = "• Keep search_path empty on SECURITY DEFINER functions\n• Revoke default PUBLIC execution\n• Verify cross-tenant INSERT rejection, not just SELECT"
                 ),
                 LiveSessionEntity(
@@ -393,14 +394,15 @@ object NexusSeedData {
                     communityId = COMMUNITY_PRIMARY_ID,
                     hostId = "mem-dizaki",
                     hostName = "Ezekiel Enock (DIZAKI)",
-                    title = "Android 14+ Foreground Media Services",
-                    description = "Open voice talk discussing microphone/camera runtime permissions and LiveKit reconnection.",
+                    title = "CameraX & Foreground Media Services",
+                    description = "Voice room with GALAXY covering camera lifecycle binding, mic permissions, and call state recovery.",
                     type = "VOICE",
                     status = "LIVE",
                     scheduledAt = now - 5 * 60_000L,
-                    participantCount = 4,
+                    participantCount = 2,
                     speakerCount = 2,
-                    notes = "• Request RECORD_AUDIO via Compose launcher\n• Keep call state resilient across backgrounding"
+                    participantIdsCsv = "mem-dizaki,mem-galaxy",
+                    notes = "• Request RECORD_AUDIO & CAMERA via Compose launcher\n• Keep call state resilient across backgrounding"
                 ),
                 LiveSessionEntity(
                     id = "live-3",
@@ -408,12 +410,13 @@ object NexusSeedData {
                     hostId = "mem-zawadi",
                     hostName = "Zawadi Martine (ZAWADI)",
                     title = "Adaptive Compose Layouts Video Review",
-                    description = "Live video meeting reviewing our cosmic glass cards and tablet split-pane layouts.",
+                    description = "Scheduled video meeting reviewing our adaptive Light/Dark glass cards and tablet split-pane layouts.",
                     type = "VIDEO",
                     status = "SCHEDULED",
                     scheduledAt = now + 5 * hour,
                     participantCount = 5,
                     speakerCount = 5,
+                    participantIdsCsv = "mem-zawadi,mem-willykez,mem-dizaki,mem-mchibula,mem-galaxy",
                     notes = ""
                 ),
                 LiveSessionEntity(
@@ -428,6 +431,7 @@ object NexusSeedData {
                     scheduledAt = now - 2 * day,
                     participantCount = 5,
                     speakerCount = 5,
+                    participantIdsCsv = "mem-mchibula,mem-willykez,mem-dizaki,mem-galaxy,mem-zawadi",
                     notes = "Agreed to keep AI deferred until Milestone M8."
                 )
             )
@@ -671,36 +675,51 @@ object NexusSeedData {
                 ProjectEntity(
                     id = "proj-1",
                     communityId = COMMUNITY_PRIMARY_ID,
-                    name = "NexusLab Android v0.1",
-                    description = "Core dark-first workspace built by our 5 founding developers with Room offline persistence, chats, live talks, and RBAC.",
+                    name = "nexuslab-android",
+                    description = "Core Kotlin & Compose workspace built by our 5 founding developers with offline Room sync, threads, CameraX video/voice calls, and RBAC.",
                     status = "ACTIVE",
                     repositoryUrl = "github.com/dizmacy-developers/nexuslab-android",
-                    milestoneTitle = "M2 · Connect & Live Talks",
+                    milestoneTitle = "M2 · Connect, Calls & Explorer",
                     contributorCount = 5,
-                    updatedAt = now - 2 * hour
+                    defaultBranch = "main",
+                    primaryLanguage = "Kotlin",
+                    starsCount = 18,
+                    watchersCount = 5,
+                    isStarred = true,
+                    license = "Apache-2.0",
+                    readmeMarkdown = "# nexuslab-android\n\nPrivate engineering workspace featuring offline-first Room persistence, threaded Connect discussions, real CameraX video meetings & 1:1 calls, Thoughts feed, and GitHub-style project tracking.\n\n## Stack\n- Kotlin · Jetpack Compose · Material 3\n- Room SQLite v3 + Coroutines & Flow\n- CameraX + runtime media permissions\n- GitHub Actions CI & R8 release shrinking",
+                    updatedAt = now - 35 * 60_000L
                 ),
                 ProjectEntity(
                     id = "proj-2",
                     communityId = COMMUNITY_PRIMARY_ID,
-                    name = "Supabase Migration Suite",
-                    description = "13 timestamped SQL migrations, RLS helpers, storage policies, and pgTAP CI assertions.",
+                    name = "supabase-backend",
+                    description = "13 timestamped SQL migrations, non-recursive RLS helpers, Edge Functions, and pgTAP cross-tenant CI assertions.",
                     status = "PLANNING",
                     repositoryUrl = "github.com/dizmacy-developers/supabase-backend",
                     milestoneTitle = "M1 · Identity & RLS",
                     contributorCount = 3,
-                    updatedAt = now - day
+                    defaultBranch = "main",
+                    primaryLanguage = "SQL",
+                    starsCount = 12,
+                    watchersCount = 4,
+                    isStarred = false,
+                    license = "MIT",
+                    readmeMarkdown = "# supabase-backend\n\nMulti-tenant PostgreSQL migrations, strict Row Level Security policies, and short-lived LiveKit token Edge Functions.\n\n## Rules\n- `community_id` scoped on every tenant table\n- Empty `search_path` on `SECURITY DEFINER` helpers\n- SHA-256 hashed invite codes only",
+                    updatedAt = now - 12 * hour
                 )
             )
         )
 
         dao.insertTasks(
             listOf(
-                ProjectTaskEntity("task-1", "proj-1", "Implement NexusCodeBlock with copy button", "Zawadi Martine (ZAWADI)", "DONE", 1, now - 2 * day),
-                ProjectTaskEntity("task-2", "proj-1", "Wire real portraits for all 5 members", "Elia Mwenda (WILLYKEZ)", "DONE", 1, now - day),
-                ProjectTaskEntity("task-3", "proj-1", "Integrate real LiveKit token endpoint", "Gerald Karisha (GALAXY)", "IN_PROGRESS", 1, now - 12 * hour),
-                ProjectTaskEntity("task-4", "proj-1", "Document Sprint 0 QA checklist", "Pili Machibula (MCHIBULA)", "REVIEW", 2, now - 8 * hour),
-                ProjectTaskEntity("task-5", "proj-2", "Move channel_pins after messages table", "Ezekiel Enock (DIZAKI)", "DONE", 1, now - 3 * day),
-                ProjectTaskEntity("task-6", "proj-2", "Write cross-tenant RLS pgTAP suite", "Ezekiel Enock (DIZAKI)", "TODO", 1, now - 6 * hour)
+                ProjectTaskEntity("task-1", "proj-1", "Implement NexusCodeBlock with copy button", "Zawadi Martine (ZAWADI)", "DONE", 1, "Add syntax highlighting for Kotlin, SQL, and TypeScript with one-tap clipboard copy.", "ui,compose", now - 2 * day, now - day),
+                ProjectTaskEntity("task-2", "proj-1", "Wire real portraits for all 5 members", "Elia Mwenda (WILLYKEZ)", "DONE", 1, "Bundle cropped portraits in res/drawable and resolve by member handle or full name.", "design,branding", now - day, now - 16 * hour),
+                ProjectTaskEntity("task-3", "proj-1", "Integrate real CameraX preview & lens flip", "Gerald Karisha (GALAXY)", "IN_PROGRESS", 1, "Bind CameraX PreviewView in VideoMeetingRoomScreen and 1:1 DirectCallScreen with graceful permission fallback.", "media,camera", now - 12 * hour, now - 40 * 60_000L),
+                ProjectTaskEntity("task-4", "proj-1", "Document Sprint 0 QA checklist", "Pili Machibula (MCHIBULA)", "REVIEW", 2, "Verify Light/Dark mode contrast, back navigation, and live session conflict handling.", "docs,qa", now - 8 * hour, now - 2 * hour),
+                ProjectTaskEntity("task-5", "proj-1", "Add GitHub-style repo explorer & Designs tab", "Zawadi Martine (ZAWADI)", "IN_PROGRESS", 2, "Add Code file tree, Issues filters, Designs frame gallery, and Commit diff log.", "feature,ux", now - 6 * hour, now - hour),
+                ProjectTaskEntity("task-6", "proj-2", "Move channel_pins after messages table", "Ezekiel Enock (DIZAKI)", "DONE", 1, "Fixes foreign key creation order in clean migration runs.", "sql,bug", now - 3 * day, now - 2 * day),
+                ProjectTaskEntity("task-7", "proj-2", "Write cross-tenant RLS pgTAP suite", "Ezekiel Enock (DIZAKI)", "TODO", 1, "Cover owner, member, and non-member SELECT/INSERT/UPDATE/DELETE assertions.", "security,ci", now - 6 * hour, now - 6 * hour)
             )
         )
 
@@ -747,9 +766,12 @@ object NexusSeedData {
 
         dao.insertNotifications(
             listOf(
-                NotificationEntity("notif-1", COMMUNITY_PRIMARY_ID, "Live Talk Started", "WILLYKEZ started 'PostgreSQL RLS Deep Dive & Tenant Isolation'.", "LIVE", false, now - 20 * 60_000L),
-                NotificationEntity("notif-2", COMMUNITY_PRIMARY_ID, "Direct Message", "DIZAKI asked you to review migration 010.", "MESSAGE", false, now - 25 * 60_000L),
-                NotificationEntity("notif-3", COMMUNITY_PRIMARY_ID, "Team Synced", "All 5 founding members are active with real profiles.", "IDEA", true, now - 6 * hour)
+                NotificationEntity("notif-1", COMMUNITY_PRIMARY_ID, "Live Stage Active", "You are hosting 'PostgreSQL RLS Deep Dive' with MCHIBULA & ZAWADI.", "LIVE", "LIVE", "live-1", false, now - 20 * 60_000L),
+                NotificationEntity("notif-2", COMMUNITY_PRIMARY_ID, "Direct Message from DIZAKI", "Can you review migration 010 before our Friday stage talk?", "MESSAGE", "CHANNEL", "dm-dizaki", false, now - 25 * 60_000L),
+                NotificationEntity("notif-3", COMMUNITY_PRIMARY_ID, "New Commit · nexuslab-android", "GALAXY pushed R8 minifying & resource shrinking (4.6 MB APK).", "PROJECT", "PROJECT", "proj-1", false, now - 40 * 60_000L),
+                NotificationEntity("notif-4", COMMUNITY_PRIMARY_ID, "New Insight by ZAWADI", "Shared notes on semantic NexusColors tokens for Light & Dark modes.", "THOUGHT", "THOUGHT", "th-2", false, now - 3 * hour),
+                NotificationEntity("notif-5", COMMUNITY_PRIMARY_ID, "Workshop Reminder", "PostgreSQL RLS Security Workshop starts in 4 hours.", "EVENT", "EVENT", "ev-1", true, now - 5 * hour),
+                NotificationEntity("notif-6", COMMUNITY_PRIMARY_ID, "Idea Approved", "'Transactional Outbox for Realtime Events' reached 5 upvotes.", "IDEA", "IDEA", "idea-1", true, now - 6 * hour)
             )
         )
 
@@ -767,10 +789,12 @@ object NexusSeedData {
                 communityId = COMMUNITY_PRIMARY_ID,
                 operationType = "SYNC_CHECK",
                 entityId = COMMUNITY_PRIMARY_ID,
-                summary = "Local workspace initialized (5 members) — awaiting Supabase URL",
+                summary = "Local workspace ready (5 members, 2 repos, 5 insights)",
                 status = "QUEUED",
                 createdAt = now - 10 * 60_000L
             )
         )
+
+        NexusRichSeedData.seedExtended(dao, COMMUNITY_PRIMARY_ID, now, hour, day)
     }
 }

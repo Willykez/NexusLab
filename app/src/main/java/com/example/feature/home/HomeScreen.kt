@@ -51,11 +51,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.data.NexusRepository
 import com.example.core.database.CommunityEntity
 import com.example.core.database.EventEntity
 import com.example.core.database.LiveSessionEntity
+import com.example.core.database.MemberEntity
 import com.example.core.database.MessageEntity
 import com.example.core.database.NotificationEntity
+import com.example.core.database.ThoughtEntity
 import com.example.core.designsystem.CosmicCoral
 import com.example.core.designsystem.CosmicCyan
 import com.example.core.designsystem.CosmicGlassBorder
@@ -80,6 +83,7 @@ import com.example.ui.theme.NexusTheme
 fun HomeScreen(
     community: CommunityEntity?,
     memberCount: Int,
+    members: List<MemberEntity> = emptyList(),
     memberNames: List<String> = emptyList(),
     channelCount: Int,
     ideaCount: Int,
@@ -89,15 +93,18 @@ fun HomeScreen(
     liveSessions: List<LiveSessionEntity>,
     upcomingEvents: List<EventEntity>,
     recentMessages: List<MessageEntity>,
+    latestThought: ThoughtEntity? = null,
     onOpenLiveSession: (String) -> Unit,
     onStartQuickVideo: (String) -> Unit = {},
     onOpenChannel: (String) -> Unit,
     onNavigateToConnect: () -> Unit,
     onNavigateToExplore: () -> Unit,
+    onNavigateToThoughts: () -> Unit = onNavigateToExplore,
+    onNavigateToProjects: () -> Unit = onNavigateToExplore,
     onNavigateToLive: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onSyncNow: () -> Unit,
-    onMarkNotificationsRead: () -> Unit
+    onOpenNotifications: () -> Unit
 ) {
     val activeLive = liveSessions.firstOrNull { it.status == "LIVE" }
     val nc = NexusTheme.colors
@@ -162,10 +169,7 @@ fun HomeScreen(
                     }
                     Box {
                         IconButton(
-                            onClick = {
-                                if (unreadNotifications.isNotEmpty()) onMarkNotificationsRead()
-                                else onNavigateToProfile()
-                            },
+                            onClick = onOpenNotifications,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(nc.subtleFill)
@@ -178,11 +182,16 @@ fun HomeScreen(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(top = 10.dp, end = 10.dp)
-                                    .size(8.dp)
+                                    .padding(top = 6.dp, end = 6.dp)
                                     .clip(CircleShape)
                                     .background(CosmicCoral)
-                            )
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = unreadNotifications.size.coerceAtMost(9).toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                )
+                            }
                         }
                     }
                 }
@@ -282,9 +291,12 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val stackNames = (listOf(activeLive.hostName) + memberNames.filterNot { it.equals(activeLive.hostName, ignoreCase = true) })
-                                .distinct()
-                                .take(4)
+                            val assignedIds = NexusRepository.parseCsv(activeLive.participantIdsCsv).toSet()
+                            val stackNames = if (assignedIds.isNotEmpty() && members.isNotEmpty()) {
+                                members.filter { it.id in assignedIds }.map { it.username.ifBlank { it.fullName } }
+                            } else {
+                                listOf(activeLive.hostName)
+                            }
                             NexusAvatarStack(names = stackNames, avatarSize = 26.dp, maxVisible = 3)
                             Text("Hosted by ${activeLive.hostName.substringBefore(" ")}", style = MaterialTheme.typography.bodySmall.copy(color = nc.textSecondary))
                         }
@@ -331,11 +343,47 @@ fun HomeScreen(
                     )
                     NexusGlassActionTile(
                         icon = Icons.Rounded.FolderCopy,
-                        title = "Projects & Lab",
-                        subtitle = "Tasks & snippets",
+                        title = "Projects & Repos",
+                        subtitle = "Code, issues & specs",
                         gradient = listOf(Color(0xFFF59E0B), CosmicPink),
-                        onClick = onNavigateToExplore,
+                        onClick = onNavigateToProjects,
                         modifier = Modifier.weight(1f).testTag("home_projects_shortcut")
+                    )
+                }
+            }
+        }
+
+        // Latest Team Thought / Insight
+        if (latestThought != null) {
+            item {
+                NexusSectionHeader(title = "Latest Insight", actionLabel = "All thoughts", onAction = onNavigateToThoughts)
+                Spacer(Modifier.height(6.dp))
+                NexusGlassCard(
+                    onClick = onNavigateToThoughts,
+                    borderColor = nc.accentPink.copy(alpha = 0.4f),
+                    contentPadding = 14.dp
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NexusGradientAvatar(name = latestThought.authorHandle.ifBlank { latestThought.authorName }, size = 32.dp, isOnline = true)
+                            Column {
+                                Text(latestThought.authorName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                Text("@${latestThought.authorHandle} · ${formatRelativeTime(latestThought.createdAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        NexusBadge(label = latestThought.category, color = nc.accentPink, containerColor = nc.pinkMuted)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = latestThought.body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

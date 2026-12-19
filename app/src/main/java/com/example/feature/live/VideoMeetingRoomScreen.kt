@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PresentToAll
@@ -79,8 +80,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.core.data.NexusRepository
 import com.example.core.database.LiveSessionEntity
 import com.example.core.database.MemberEntity
+import com.example.core.designsystem.CameraPreviewBox
 import com.example.core.designsystem.CosmicAmber
 import com.example.core.designsystem.CosmicBgBottom
 import com.example.core.designsystem.CosmicBgMid
@@ -133,12 +136,14 @@ fun VideoMeetingRoomScreen(
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     var micEnabled by remember { mutableStateOf(false) }
-    var camEnabled by remember { mutableStateOf(false) }
+    var camEnabled by remember { mutableStateOf(camGranted) }
+    var useFrontCamera by remember { mutableStateOf(true) }
+    var selfInSpotlight by remember { mutableStateOf(false) }
     var screenSharing by remember { mutableStateOf(false) }
     var showReactionBar by remember { mutableStateOf(false) }
     var showChatSheet by remember { mutableStateOf(false) }
     var chatDraft by remember { mutableStateOf("") }
-    var elapsedSec by remember { mutableStateOf(14 * 60 + 22) }
+    var elapsedSec by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -165,8 +170,11 @@ fun VideoMeetingRoomScreen(
         )
     }
 
-    val tiles = remember(session.id, members, currentUser.id) {
-        val remoteMembers = members.filter { it.id != currentUser.id }
+    val tiles = remember(session.id, session.participantIdsCsv, members, currentUser.id) {
+        val allowedIds = NexusRepository.parseCsv(session.participantIdsCsv).toSet()
+        val remoteMembers = members.filter { m ->
+            m.id != currentUser.id && (allowedIds.isEmpty() || m.id in allowedIds)
+        }
         if (remoteMembers.isNotEmpty()) {
             remoteMembers.mapIndexed { idx, m ->
                 val (top, bottom) = bgPalette[idx % bgPalette.size]
@@ -270,7 +278,7 @@ fun VideoMeetingRoomScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(CosmicCoral))
                         Text(
-                            text = "HD Meeting · $timerText · LiveKit pending",
+                            text = "HD Meeting · $timerText · ${if (camEnabled && camGranted) "Camera live" else "Audio ready"}",
                             style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFFB8C1E0))
                         )
                     }
@@ -318,7 +326,7 @@ fun VideoMeetingRoomScreen(
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Hero Speaker / Screen Share Spotlight Tile
+                // Hero Speaker / Screen Share / Self-Camera Spotlight Tile
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -326,29 +334,40 @@ fun VideoMeetingRoomScreen(
                         .clip(RoundedCornerShape(22.dp))
                         .background(Brush.linearGradient(listOf(spotlight.bgTop, spotlight.bgBottom)))
                         .border(
-                            width = if (spotlight.isSpeaking) 2.5.dp else 1.2.dp,
+                            width = if (spotlight.isSpeaking || selfInSpotlight) 2.5.dp else 1.2.dp,
                             brush = Brush.linearGradient(listOf(CosmicCyan, CosmicViolet, CosmicPink)),
                             shape = RoundedCornerShape(22.dp)
                         )
                 ) {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        NexusGradientAvatar(
-                            name = spotlight.name,
-                            size = 84.dp,
-                            isSpeaking = spotlight.isSpeaking
+                    if (selfInSpotlight && camEnabled && camGranted) {
+                        CameraPreviewBox(
+                            useFrontCamera = useFrontCamera,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Text(
-                            text = if (screenSharing) "Presenting Screen Preview" else spotlight.name,
-                            style = MaterialTheme.typography.titleMedium.copy(color = Color.White, fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = if (spotlight.isSpeaking) "ACTIVE SPEAKER" else spotlight.role.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFFD8B4FE), letterSpacing = 1.4.sp)
-                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            NexusGradientAvatar(
+                                name = if (selfInSpotlight) currentUser.username.ifBlank { currentUser.fullName } else spotlight.name,
+                                size = 84.dp,
+                                isSpeaking = spotlight.isSpeaking
+                            )
+                            Text(
+                                text = when {
+                                    screenSharing -> "Presenting Screen"
+                                    selfInSpotlight -> "You (${currentUser.username})"
+                                    else -> spotlight.name
+                                },
+                                style = MaterialTheme.typography.titleMedium.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = if (selfInSpotlight) "SELF VIEW" else if (spotlight.isSpeaking) "ACTIVE SPEAKER" else spotlight.role.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFFD8B4FE), letterSpacing = 1.4.sp)
+                            )
+                        }
                     }
 
                     // Presenter chip
@@ -362,33 +381,79 @@ fun VideoMeetingRoomScreen(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = if (screenSharing) "SCREEN SHARE" else "SPOTLIGHT",
+                            text = when {
+                                screenSharing -> "SCREEN SHARE"
+                                selfInSpotlight -> "YOUR CAMERA"
+                                else -> "SPOTLIGHT"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(color = CosmicMint, fontWeight = FontWeight.SemiBold)
                         )
                     }
 
-                    // Self-view Picture-in-Picture overlay
+                    // Camera switch button when camera is live
+                    if (camEnabled && camGranted) {
+                        IconButton(
+                            onClick = { useFrontCamera = !useFrontCamera },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x660A081D))
+                                .border(1.dp, CosmicGlassBorder, CircleShape)
+                                .testTag("video_flip_camera")
+                        ) {
+                            Icon(Icons.Rounded.Cameraswitch, contentDescription = "Flip camera", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    // Self-view Picture-in-Picture overlay (Real CameraX!) — tap to swap with spotlight
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(12.dp)
-                            .width(88.dp)
-                            .height(112.dp)
+                            .width(90.dp)
+                            .height(118.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Brush.verticalGradient(listOf(Color(0xFF281B57), Color(0xFF100C24))))
-                            .border(1.5.dp, if (camEnabled) CosmicCyan else CosmicGlassBorder, RoundedCornerShape(14.dp)),
+                            .border(1.5.dp, if (camEnabled && camGranted) CosmicCyan else CosmicGlassBorder, RoundedCornerShape(14.dp))
+                            .clickable { selfInSpotlight = !selfInSpotlight },
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            NexusGradientAvatar(name = currentUser.fullName, size = 38.dp)
-                            Text("You", style = MaterialTheme.typography.labelSmall.copy(color = Color.White))
-                            Text(
-                                text = if (camEnabled) "CAM ON" else "CAM OFF",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (camEnabled) CosmicMint else Color(0xFF94A3B8),
-                                    fontSize = 8.sp
-                                )
+                        if (!selfInSpotlight && camEnabled && camGranted) {
+                            CameraPreviewBox(
+                                useFrontCamera = useFrontCamera,
+                                compact = true,
+                                modifier = Modifier.fillMaxSize()
                             )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(Color(0x880A081D))
+                                    .padding(vertical = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("You · Tap", style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontSize = 8.5.sp))
+                            }
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                NexusGradientAvatar(
+                                    name = if (selfInSpotlight) spotlight.name else currentUser.username.ifBlank { currentUser.fullName },
+                                    size = 38.dp
+                                )
+                                Text(
+                                    if (selfInSpotlight) spotlight.name.substringBefore(" ") else "You",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = Color.White),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (camEnabled && camGranted) "SWAP" else "CAM OFF",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (camEnabled && camGranted) CosmicMint else Color(0xFF94A3B8),
+                                        fontSize = 8.sp
+                                    )
+                                )
+                            }
                         }
                     }
                 }

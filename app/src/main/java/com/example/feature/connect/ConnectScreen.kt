@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Tag
@@ -35,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.database.ChannelEntity
+import com.example.core.database.MemberEntity
 import com.example.core.database.SpaceEntity
 import com.example.core.designsystem.CosmicCyan
 import com.example.core.designsystem.CosmicGlassBorder
@@ -80,12 +83,14 @@ private enum class ConnectMode(val label: String) {
 fun ConnectScreen(
     spaces: List<SpaceEntity>,
     channels: List<ChannelEntity>,
+    members: List<MemberEntity> = emptyList(),
     canCreateChannel: Boolean,
     selectedChannelId: String? = null,
     onSelectChannel: (String) -> Unit,
     onCreateChannel: (spaceId: String, name: String, description: String, type: String, isPrivate: Boolean) -> Unit,
     onStartQuickVideo: (String) -> Unit = {},
-    onStartQuickStage: (String) -> Unit = {}
+    onStartQuickStage: (String) -> Unit = {},
+    onCallMember: (MemberEntity, Boolean) -> Unit = { _, _ -> }
 ) {
     var selectedSpaceId by remember { mutableStateOf<String?>(null) }
     var connectMode by remember { mutableStateOf(ConnectMode.ALL) }
@@ -303,6 +308,15 @@ fun ConnectScreen(
                     NexusDividerText("Direct Messages (${directMessages.size})")
                 }
                 items(directMessages, key = { it.id }) { dm ->
+                    val peer = remember(members, dm.id, dm.name) {
+                        members.firstOrNull {
+                            !it.isCurrentUser && (
+                                dm.id.equals("dm-${it.username}", ignoreCase = true) ||
+                                    dm.name.equals(it.fullName, ignoreCase = true) ||
+                                    dm.name.equals(it.username, ignoreCase = true)
+                                )
+                        }
+                    }
                     NexusGlassCard(
                         onClick = { onSelectChannel(dm.id) },
                         contentPadding = 13.dp,
@@ -311,12 +325,12 @@ fun ConnectScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             NexusGradientAvatar(name = dm.name, size = 44.dp, isOnline = true)
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(dm.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                    Text(dm.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     Text(formatRelativeTime(dm.lastActivityAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text(
@@ -329,6 +343,30 @@ fun ConnectScreen(
                             }
                             if (dm.unreadCount > 0) {
                                 NexusBadge(label = "${dm.unreadCount}", color = Color.White, containerColor = CosmicViolet)
+                            }
+                            if (peer != null) {
+                                IconButton(
+                                    onClick = { onCallMember(peer, false) },
+                                    modifier = Modifier.testTag("dm_voice_call_${peer.username.lowercase()}")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Call,
+                                        contentDescription = "Voice call ${peer.fullName}",
+                                        tint = nc.accentMint,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCallMember(peer, true) },
+                                    modifier = Modifier.testTag("dm_video_call_${peer.username.lowercase()}")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Videocam,
+                                        contentDescription = "Video call ${peer.fullName}",
+                                        tint = nc.accentCyan,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -411,7 +449,7 @@ private fun CreateChannelDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Private channel (RLS gated)", style = MaterialTheme.typography.bodyMedium)
+                    Text("Private channel (invite-only)", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                 }
             }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -65,8 +66,11 @@ import com.example.core.database.EventEntity
 import com.example.core.database.ExperimentEntity
 import com.example.core.database.IdeaCommentEntity
 import com.example.core.database.IdeaEntity
+import com.example.core.database.ProjectDesignEntity
 import com.example.core.database.ProjectEntity
 import com.example.core.database.ProjectTaskEntity
+import com.example.core.database.ThoughtEntity
+import com.example.core.database.ThoughtReplyEntity
 import com.example.core.designsystem.CosmicCyan
 import com.example.core.designsystem.CosmicViolet
 import com.example.ui.theme.NexusTheme
@@ -77,10 +81,11 @@ internal enum class ExploreTab(
     val icon: ImageVector,
     val fabLabel: String?
 ) {
+    PROJECTS("Repos", Icons.Rounded.FolderCopy, "New Issue"),
+    THOUGHTS("Thoughts", Icons.Rounded.AutoAwesome, "Thought"),
     IDEAS("Ideas", Icons.Rounded.Lightbulb, "New Idea"),
     KNOWLEDGE("Docs", Icons.Rounded.MenuBook, "New Doc"),
     LAB("Lab", Icons.Rounded.Science, "Snippet"),
-    PROJECTS("Projects", Icons.Rounded.FolderCopy, "Add Task"),
     EVENTS("Events", Icons.Rounded.CalendarMonth, null)
 }
 
@@ -92,9 +97,14 @@ fun ExploreScreen(
     experiments: List<ExperimentEntity>,
     projects: List<ProjectEntity>,
     allTasks: List<ProjectTaskEntity>,
+    allDesigns: List<ProjectDesignEntity> = emptyList(),
+    thoughts: List<ThoughtEntity> = emptyList(),
     events: List<EventEntity>,
     memberNames: List<String> = emptyList(),
+    initialTabName: String? = null,
+    onInitialTabConsumed: () -> Unit = {},
     observeIdeaComments: (String) -> Flow<List<IdeaCommentEntity>>,
+    observeThoughtReplies: (String) -> Flow<List<ThoughtReplyEntity>>,
     onVoteIdea: (IdeaEntity, Int) -> Unit,
     onCreateIdea: (String, String, String) -> Unit,
     onAddIdeaComment: (IdeaEntity, String) -> Unit,
@@ -103,8 +113,14 @@ fun ExploreScreen(
     onSaveArticle: (ArticleEntity?, String, String, String, String, String) -> Unit,
     onRestoreArticleVersion: (ArticleEntity, String, Int) -> Unit,
     onCreateExperiment: (String, String, String, String, String) -> Unit,
+    onOpenProject: (ProjectEntity) -> Unit = {},
+    onToggleProjectStar: (ProjectEntity) -> Unit = {},
     onCreateTask: (String, String, String, Int) -> Unit,
     onCycleTaskStatus: (ProjectTaskEntity) -> Unit,
+    onCreateThought: (String, String) -> Unit = { _, _ -> },
+    onToggleThoughtLike: (ThoughtEntity) -> Unit = {},
+    onToggleThoughtBookmark: (ThoughtEntity) -> Unit = {},
+    onAddThoughtReply: (ThoughtEntity, String) -> Unit = { _, _ -> },
     onToggleEventRsvp: (EventEntity) -> Unit,
     onOpenLiveSession: (String) -> Unit,
     onStartProjectStandup: (String) -> Unit = {}
@@ -114,10 +130,20 @@ fun ExploreScreen(
         memberNames.ifEmpty { listOf("WILLYKEZ", "DIZAKI", "MCHIBULA", "GALAXY", "ZAWADI") }
     }
 
-    var activeTab by remember { mutableStateOf(ExploreTab.IDEAS) }
+    var activeTab by remember { mutableStateOf(ExploreTab.PROJECTS) }
     var searchQuery by remember { mutableStateOf("") }
 
+    androidx.compose.runtime.LaunchedEffect(initialTabName) {
+        if (initialTabName != null) {
+            ExploreTab.entries.firstOrNull { it.name.equals(initialTabName, true) }?.let {
+                activeTab = it
+            }
+            onInitialTabConsumed()
+        }
+    }
+
     var showNewIdeaDialog by remember { mutableStateOf(false) }
+    var showNewThoughtDialog by remember { mutableStateOf(false) }
     var selectedIdea by remember { mutableStateOf<IdeaEntity?>(null) }
     var commentTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -128,12 +154,13 @@ fun ExploreScreen(
     var showNewExperimentDialog by remember { mutableStateOf(false) }
     var addTaskProject by remember { mutableStateOf<ProjectEntity?>(null) }
 
-    val tabCounts = remember(ideas.size, articles.size, experiments.size, projects.size, events.size) {
+    val tabCounts = remember(ideas.size, articles.size, experiments.size, projects.size, events.size, thoughts.size) {
         mapOf(
+            ExploreTab.PROJECTS to projects.size,
+            ExploreTab.THOUGHTS to thoughts.size,
             ExploreTab.IDEAS to ideas.size,
             ExploreTab.KNOWLEDGE to articles.size,
             ExploreTab.LAB to experiments.size,
-            ExploreTab.PROJECTS to projects.size,
             ExploreTab.EVENTS to events.size
         )
     }
@@ -146,13 +173,14 @@ fun ExploreScreen(
                 ExtendedFloatingActionButton(
                     onClick = {
                         when (activeTab) {
+                            ExploreTab.PROJECTS -> addTaskProject = projects.firstOrNull()
+                            ExploreTab.THOUGHTS -> showNewThoughtDialog = true
                             ExploreTab.IDEAS -> showNewIdeaDialog = true
                             ExploreTab.KNOWLEDGE -> {
                                 editingArticle = null
                                 showArticleEditor = true
                             }
                             ExploreTab.LAB -> showNewExperimentDialog = true
-                            ExploreTab.PROJECTS -> addTaskProject = projects.firstOrNull()
                             ExploreTab.EVENTS -> Unit
                         }
                     },
@@ -267,18 +295,20 @@ fun ExploreScreen(
                         val selected = activeTab == tab
                         val count = tabCounts[tab] ?: 0
                         val accent = when (tab) {
+                            ExploreTab.PROJECTS -> nc.accentMint
+                            ExploreTab.THOUGHTS -> nc.accentPink
                             ExploreTab.IDEAS -> nc.accentAmber
                             ExploreTab.KNOWLEDGE -> nc.accentCyan
                             ExploreTab.LAB -> nc.accentViolet
-                            ExploreTab.PROJECTS -> nc.accentMint
-                            ExploreTab.EVENTS -> nc.accentPink
+                            ExploreTab.EVENTS -> nc.accentCoral
                         }
                         val muted = when (tab) {
+                            ExploreTab.PROJECTS -> nc.mintMuted
+                            ExploreTab.THOUGHTS -> nc.pinkMuted
                             ExploreTab.IDEAS -> nc.amberMuted
                             ExploreTab.KNOWLEDGE -> nc.cyanMuted
                             ExploreTab.LAB -> nc.violetMuted
-                            ExploreTab.PROJECTS -> nc.mintMuted
-                            ExploreTab.EVENTS -> nc.pinkMuted
+                            ExploreTab.EVENTS -> nc.coralMuted
                         }
 
                         Row(
@@ -345,6 +375,28 @@ fun ExploreScreen(
                 modifier = Modifier.weight(1f)
             ) { tab ->
                 when (tab) {
+                    ExploreTab.PROJECTS -> ExploreProjectsTab(
+                        projects = projects,
+                        allTasks = allTasks,
+                        allDesigns = allDesigns,
+                        teamList = teamList,
+                        searchQuery = searchQuery,
+                        onOpenProject = onOpenProject,
+                        onToggleStar = onToggleProjectStar,
+                        onAddTask = { addTaskProject = it },
+                        onCycleTaskStatus = onCycleTaskStatus,
+                        onCommentProject = { commentTarget = it.id to it.name },
+                        onStartProjectStandup = onStartProjectStandup
+                    )
+                    ExploreTab.THOUGHTS -> ExploreThoughtsTab(
+                        thoughts = thoughts,
+                        searchQuery = searchQuery,
+                        observeReplies = observeThoughtReplies,
+                        onToggleLike = onToggleThoughtLike,
+                        onToggleBookmark = onToggleThoughtBookmark,
+                        onAddReply = onAddThoughtReply,
+                        onCreateThought = { showNewThoughtDialog = true }
+                    )
                     ExploreTab.IDEAS -> ExploreIdeasTab(
                         ideas = ideas,
                         searchQuery = searchQuery,
@@ -362,16 +414,6 @@ fun ExploreScreen(
                         experiments = experiments,
                         searchQuery = searchQuery,
                         onCommentExperiment = { commentTarget = it.id to it.title }
-                    )
-                    ExploreTab.PROJECTS -> ExploreProjectsTab(
-                        projects = projects,
-                        allTasks = allTasks,
-                        teamList = teamList,
-                        searchQuery = searchQuery,
-                        onAddTask = { addTaskProject = it },
-                        onCycleTaskStatus = onCycleTaskStatus,
-                        onCommentProject = { commentTarget = it.id to it.name },
-                        onStartProjectStandup = onStartProjectStandup
                     )
                     ExploreTab.EVENTS -> ExploreEventsTab(
                         events = events,
@@ -439,6 +481,16 @@ fun ExploreScreen(
             onSubmit = { t, d, tags ->
                 onCreateIdea(t, d, tags)
                 showNewIdeaDialog = false
+            }
+        )
+    }
+
+    if (showNewThoughtDialog) {
+        NewThoughtDialog(
+            onDismiss = { showNewThoughtDialog = false },
+            onPost = { cat, body ->
+                onCreateThought(cat, body)
+                showNewThoughtDialog = false
             }
         )
     }

@@ -18,9 +18,14 @@ import com.example.core.database.MessageEntity
 import com.example.core.database.NexusDatabase
 import com.example.core.database.NotificationEntity
 import com.example.core.database.PendingOperationEntity
+import com.example.core.database.ProjectCommitEntity
+import com.example.core.database.ProjectDesignEntity
 import com.example.core.database.ProjectEntity
+import com.example.core.database.ProjectFileEntity
 import com.example.core.database.ProjectTaskEntity
 import com.example.core.database.SpaceEntity
+import com.example.core.database.ThoughtEntity
+import com.example.core.database.ThoughtReplyEntity
 import com.example.core.model.NexusError
 import com.example.core.model.NexusResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -101,6 +106,13 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
     val allTasks: StateFlow<List<ProjectTaskEntity>> = repository.observeAllTasks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allDesigns: StateFlow<List<ProjectDesignEntity>> = repository.observeAllProjectDesigns()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val thoughts: StateFlow<List<ThoughtEntity>> = activeCommunityId
+        .flatMapLatest { repository.observeThoughts(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val events: StateFlow<List<EventEntity>> = activeCommunityId
         .flatMapLatest { repository.observeEvents(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -155,6 +167,18 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
     fun observeIdeaComments(ideaId: String): Flow<List<IdeaCommentEntity>> =
         repository.observeIdeaComments(ideaId)
 
+    fun observeProjectFiles(projectId: String): Flow<List<ProjectFileEntity>> =
+        repository.observeProjectFiles(projectId)
+
+    fun observeProjectCommits(projectId: String): Flow<List<ProjectCommitEntity>> =
+        repository.observeProjectCommits(projectId)
+
+    fun observeProjectDesigns(projectId: String): Flow<List<ProjectDesignEntity>> =
+        repository.observeProjectDesigns(projectId)
+
+    fun observeThoughtReplies(thoughtId: String): Flow<List<ThoughtReplyEntity>> =
+        repository.observeThoughtReplies(thoughtId)
+
     fun addEntityComment(entityId: String, content: String) {
         val trimmed = content.trim()
         if (trimmed.isEmpty()) return
@@ -178,6 +202,25 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
                 is NexusResult.Success -> onReady(res.data.id)
                 is NexusResult.Failure -> postToast(errorText(res.error))
             }
+        }
+    }
+
+    fun joinOrSwitchLiveSession(target: LiveSessionEntity, onJoined: (String) -> Unit) {
+        viewModelScope.launch {
+            val updated = repository.joinOrSwitchLiveSession(activeCommunityId.value, target, currentUser)
+            onJoined(updated.id)
+        }
+    }
+
+    fun leaveLiveSession(session: LiveSessionEntity) {
+        viewModelScope.launch {
+            repository.leaveLiveSession(session, currentUser)
+        }
+    }
+
+    fun logDirectCall(peer: MemberEntity, isVideo: Boolean, durationSeconds: Int) {
+        viewModelScope.launch {
+            repository.logDirectCall(activeCommunityId.value, currentUser, peer, isVideo, durationSeconds)
         }
     }
 
@@ -321,15 +364,89 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createTask(projectId: String, title: String, assigneeName: String, priority: Int) {
+    fun toggleProjectStar(project: ProjectEntity) {
+        viewModelScope.launch { repository.toggleProjectStar(project) }
+    }
+
+    fun createTask(
+        projectId: String,
+        title: String,
+        assigneeName: String,
+        priority: Int,
+        description: String = "",
+        labels: String = ""
+    ) {
         viewModelScope.launch {
-            repository.createTask(projectId, title, assigneeName, priority)
-            postToast("Task added")
+            repository.createTask(projectId, activeCommunityId.value, title, assigneeName, priority, description, labels)
+            postToast("Issue created")
         }
     }
 
     fun cycleTaskStatus(task: ProjectTaskEntity) {
         viewModelScope.launch { repository.cycleTaskStatus(task) }
+    }
+
+    fun deleteTask(taskId: String) {
+        viewModelScope.launch {
+            repository.deleteTask(taskId)
+            postToast("Issue deleted")
+        }
+    }
+
+    fun createProjectDesign(
+        projectId: String,
+        title: String,
+        category: String,
+        screenName: String,
+        specSummary: String,
+        accentHex: Long
+    ) {
+        viewModelScope.launch {
+            repository.createProjectDesign(projectId, activeCommunityId.value, title, category, screenName, specSummary, currentUser, accentHex)
+            postToast("Design spec added")
+        }
+    }
+
+    fun toggleDesignLike(design: ProjectDesignEntity) {
+        viewModelScope.launch { repository.toggleDesignLike(design) }
+    }
+
+    fun cycleDesignStatus(design: ProjectDesignEntity) {
+        viewModelScope.launch { repository.cycleDesignStatus(design) }
+    }
+
+    fun createProjectFile(projectId: String, path: String, language: String, content: String, commitMsg: String) {
+        viewModelScope.launch {
+            repository.createProjectFile(projectId, path, language, content, commitMsg, currentUser)
+            postToast("Committed $path")
+        }
+    }
+
+    fun createThought(category: String, body: String) {
+        viewModelScope.launch {
+            when (val res = repository.createThought(activeCommunityId.value, currentUser, category, body)) {
+                is NexusResult.Success -> postToast("Thought published")
+                is NexusResult.Failure -> postToast(errorText(res.error))
+            }
+        }
+    }
+
+    fun toggleThoughtLike(thought: ThoughtEntity) {
+        viewModelScope.launch { repository.toggleThoughtLike(thought) }
+    }
+
+    fun toggleThoughtBookmark(thought: ThoughtEntity) {
+        viewModelScope.launch {
+            repository.toggleThoughtBookmark(thought)
+            postToast(if (!thought.isBookmarked) "Insight saved" else "Removed from saved")
+        }
+    }
+
+    fun addThoughtReply(thought: ThoughtEntity, content: String) {
+        viewModelScope.launch {
+            repository.addThoughtReply(thought, currentUser, content)
+            postToast("Reply posted")
+        }
     }
 
     fun toggleEventRegistration(event: EventEntity) {
@@ -339,10 +456,21 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun markNotificationRead(id: String) {
+        viewModelScope.launch { repository.markNotificationRead(id) }
+    }
+
     fun markAllNotificationsRead() {
         viewModelScope.launch {
             repository.markAllNotificationsRead(activeCommunityId.value)
-            postToast("Notifications marked read")
+            postToast("All notifications marked read")
+        }
+    }
+
+    fun clearReadNotifications() {
+        viewModelScope.launch {
+            repository.clearReadNotifications(activeCommunityId.value)
+            postToast("Cleared read notifications")
         }
     }
 

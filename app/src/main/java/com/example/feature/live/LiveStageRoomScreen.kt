@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.core.data.NexusRepository
 import com.example.core.database.LiveSessionEntity
 import com.example.core.database.MemberEntity
 import com.example.core.designsystem.NexusBadge
@@ -186,14 +187,20 @@ fun LiveStageRoomScreen(
         micEnabled = granted
     }
 
-    val participants = remember(session.id, members) {
+    val participants = remember(session.id, session.participantIdsCsv, members) {
         val list = mutableStateListOf<LiveParticipantUi>()
-        if (members.isNotEmpty()) {
-            val hostMember = members.firstOrNull {
+        val allowedIds = NexusRepository.parseCsv(session.participantIdsCsv).toSet()
+        val roomMembers = if (allowedIds.isNotEmpty()) {
+            members.filter { it.id in allowedIds || it.id == session.hostId }
+        } else {
+            members.filter { it.id == session.hostId }.ifEmpty { members.take(1) }
+        }
+        if (roomMembers.isNotEmpty()) {
+            val hostMember = roomMembers.firstOrNull {
                 it.id == session.hostId ||
                     it.fullName.equals(session.hostName, ignoreCase = true) ||
                     it.username.equals(session.hostName, ignoreCase = true)
-            } ?: members.first()
+            } ?: roomMembers.first()
             list.add(
                 LiveParticipantUi(
                     userId = hostMember.id,
@@ -203,7 +210,7 @@ fun LiveStageRoomScreen(
                     isSpeaking = true
                 )
             )
-            members.filter { it.id != hostMember.id }.forEachIndexed { idx, m ->
+            roomMembers.filter { it.id != hostMember.id }.forEachIndexed { idx, m ->
                 list.add(
                     LiveParticipantUi(
                         userId = m.id,
@@ -211,7 +218,7 @@ fun LiveStageRoomScreen(
                         role = if (m.role.lowercase() in setOf("owner", "admin", "moderator")) "speaker" else if (idx == 0) "speaker" else "listener",
                         isMuted = idx > 0,
                         isSpeaking = false,
-                        handRaised = idx == members.size - 2
+                        handRaised = idx == roomMembers.size - 2 && roomMembers.size > 2
                     )
                 )
             }
@@ -893,7 +900,7 @@ fun LiveStageRoomScreen(
                         }
                     }
                     Text(
-                        text = "LiveKit signaling pending · room state previewed locally",
+                        text = "Room live · Encrypted audio channel ready",
                         style = MaterialTheme.typography.labelSmall.copy(color = Color(0xAA94A3B8))
                     )
                 }

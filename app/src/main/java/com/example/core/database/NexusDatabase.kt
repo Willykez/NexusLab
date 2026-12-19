@@ -20,12 +20,17 @@ import androidx.room.RoomDatabase
         ExperimentEntity::class,
         ProjectEntity::class,
         ProjectTaskEntity::class,
+        ProjectFileEntity::class,
+        ProjectCommitEntity::class,
+        ProjectDesignEntity::class,
+        ThoughtEntity::class,
+        ThoughtReplyEntity::class,
         EventEntity::class,
         NotificationEntity::class,
         AuditLogEntity::class,
         PendingOperationEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {

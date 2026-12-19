@@ -92,6 +92,9 @@ interface NexusDao {
     @Query("SELECT * FROM live_sessions WHERE communityId = :communityId ORDER BY CASE WHEN status = 'LIVE' THEN 0 WHEN status = 'SCHEDULED' THEN 1 ELSE 2 END, scheduledAt ASC")
     fun observeLiveSessions(communityId: String): Flow<List<LiveSessionEntity>>
 
+    @Query("SELECT * FROM live_sessions WHERE communityId = :communityId AND status = 'LIVE'")
+    suspend fun getActiveLiveSessions(communityId: String): List<LiveSessionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLiveSession(item: LiveSessionEntity)
 
@@ -159,6 +162,61 @@ interface NexusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTasks(items: List<ProjectTaskEntity>)
 
+    @Query("DELETE FROM project_tasks WHERE id = :taskId")
+    suspend fun deleteTaskById(taskId: String)
+
+    // Project Files (GitHub-style explorer)
+    @Query("SELECT * FROM project_files WHERE projectId = :projectId ORDER BY isDirectory DESC, path ASC")
+    fun observeProjectFiles(projectId: String): Flow<List<ProjectFileEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProjectFiles(items: List<ProjectFileEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProjectFile(item: ProjectFileEntity)
+
+    // Project Commits
+    @Query("SELECT * FROM project_commits WHERE projectId = :projectId ORDER BY createdAt DESC")
+    fun observeProjectCommits(projectId: String): Flow<List<ProjectCommitEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProjectCommits(items: List<ProjectCommitEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProjectCommit(item: ProjectCommitEntity)
+
+    // Project Designs
+    @Query("SELECT * FROM project_designs WHERE projectId = :projectId ORDER BY updatedAt DESC")
+    fun observeProjectDesigns(projectId: String): Flow<List<ProjectDesignEntity>>
+
+    @Query("SELECT * FROM project_designs ORDER BY updatedAt DESC")
+    fun observeAllProjectDesigns(): Flow<List<ProjectDesignEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProjectDesigns(items: List<ProjectDesignEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProjectDesign(item: ProjectDesignEntity)
+
+    // Thoughts & Insights
+    @Query("SELECT * FROM thoughts WHERE communityId = :communityId ORDER BY createdAt DESC")
+    fun observeThoughts(communityId: String): Flow<List<ThoughtEntity>>
+
+    @Query("SELECT * FROM thought_replies WHERE thoughtId = :thoughtId ORDER BY createdAt ASC")
+    fun observeThoughtReplies(thoughtId: String): Flow<List<ThoughtReplyEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertThoughts(items: List<ThoughtEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertThought(item: ThoughtEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertThoughtReplies(items: List<ThoughtReplyEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertThoughtReply(item: ThoughtReplyEntity)
+
     // Events
     @Query("SELECT * FROM events WHERE communityId = :communityId ORDER BY startsAt ASC")
     fun observeEvents(communityId: String): Flow<List<EventEntity>>
@@ -179,8 +237,14 @@ interface NexusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotifications(items: List<NotificationEntity>)
 
+    @Query("UPDATE notifications SET isRead = 1 WHERE id = :id")
+    suspend fun markNotificationRead(id: String)
+
     @Query("UPDATE notifications SET isRead = 1 WHERE communityId = :communityId")
     suspend fun markAllNotificationsRead(communityId: String)
+
+    @Query("DELETE FROM notifications WHERE communityId = :communityId AND isRead = 1")
+    suspend fun clearReadNotifications(communityId: String)
 
     // Audit Logs
     @Query("SELECT * FROM audit_logs WHERE communityId = :communityId ORDER BY createdAt DESC")
