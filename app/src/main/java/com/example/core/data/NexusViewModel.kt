@@ -26,6 +26,12 @@ import com.example.core.database.ProjectTaskEntity
 import com.example.core.database.SpaceEntity
 import com.example.core.database.ThoughtEntity
 import com.example.core.database.ThoughtReplyEntity
+import com.example.core.github.GitHubConnectionState
+import com.example.core.github.GitHubController
+import com.example.core.github.GitHubFileContent
+import com.example.core.github.GitHubIssue
+import com.example.core.github.GitHubRepoLiveBundle
+import com.example.core.github.GitHubTokenStore
 import com.example.core.model.NexusError
 import com.example.core.model.NexusResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,9 +49,21 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
     private val db = NexusDatabase.getInstance(application)
     private val repository = NexusRepository(db.nexusDao())
     private val prefs = NexusPreferences(application)
+    private val gitHubTokenStore = GitHubTokenStore(application)
+    private val gitHubController = GitHubController(
+        dao = db.nexusDao(),
+        tokenStore = gitHubTokenStore,
+        onToast = { postToast(it) }
+    )
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    val gitHubState: StateFlow<GitHubConnectionState> = gitHubController.connectionState
+    val gitHubLiveRepo: StateFlow<GitHubRepoLiveBundle?> = gitHubController.liveRepo
+    val gitHubDirPath: StateFlow<String> = gitHubController.currentDirPath
+    val gitHubBusy: StateFlow<Boolean> = gitHubController.isRepoBusy
+    val gitHubOpenFile: StateFlow<GitHubFileContent?> = gitHubController.openRemoteFile
 
     val themeMode: StateFlow<ThemeMode> = prefs.themeModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
@@ -365,7 +383,92 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleProjectStar(project: ProjectEntity) {
-        viewModelScope.launch { repository.toggleProjectStar(project) }
+        viewModelScope.launch {
+            if (project.isGitHubLinked && gitHubState.value.isConnected) {
+                gitHubController.toggleStar(project)
+            } else {
+                repository.toggleProjectStar(project)
+            }
+        }
+    }
+
+    fun connectGitHub(token: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            val res = gitHubController.connect(token, activeCommunityId.value)
+            if (res.isSuccess) onSuccess()
+        }
+    }
+
+    fun disconnectGitHub() {
+        viewModelScope.launch { gitHubController.disconnect(activeCommunityId.value) }
+    }
+
+    fun syncGitHubRepos() {
+        viewModelScope.launch { gitHubController.syncRepositories(activeCommunityId.value) }
+    }
+
+    fun createGitHubRepo(
+        name: String,
+        description: String,
+        isPrivate: Boolean,
+        autoInit: Boolean,
+        onCreated: (ProjectEntity) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            gitHubController.createRepository(activeCommunityId.value, name, description, isPrivate, autoInit)
+                .onSuccess(onCreated)
+        }
+    }
+
+    fun updateGitHubRepo(project: ProjectEntity, description: String, isPrivate: Boolean) {
+        viewModelScope.launch { gitHubController.updateRepository(project, description, isPrivate) }
+    }
+
+    fun loadGitHubRepo(project: ProjectEntity, branch: String? = null) {
+        viewModelScope.launch { gitHubController.loadRepo(project, branch) }
+    }
+
+    fun clearGitHubLiveRepo() {
+        gitHubController.clearLiveRepo()
+    }
+
+    fun browseGitHubDir(project: ProjectEntity, path: String, branch: String) {
+        viewModelScope.launch { gitHubController.browseDirectory(project, path, branch) }
+    }
+
+    fun openGitHubFile(project: ProjectEntity, path: String, branch: String) {
+        viewModelScope.launch { gitHubController.openFile(project, path, branch) }
+    }
+
+    fun closeGitHubFile() {
+        gitHubController.closeRemoteFile()
+    }
+
+    fun commitGitHubFile(
+        project: ProjectEntity,
+        path: String,
+        branch: String,
+        content: String,
+        commitMessage: String,
+        existingSha: String? = null,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val ok = gitHubController.commitFile(project, path, branch, content, commitMessage, existingSha)
+            onDone(ok)
+        }
+    }
+
+    fun createGitHubIssue(project: ProjectEntity, title: String, body: String, labelsCsv: String) {
+        viewModelScope.launch { gitHubController.createIssue(project, title, body, labelsCsv) }
+    }
+
+    fun toggleGitHubIssueState(project: ProjectEntity, issue: GitHubIssue) {
+        viewModelScope.launch { gitHubController.toggleIssueState(project, issue) }
+    }
+
+    fun rerunGitHubWorkflow(project: ProjectEntity, runId: Long) {
+        viewModelScope.launch { gitHubController.rerunWorkflow(project, runId) }
     }
 
     fun createTask(

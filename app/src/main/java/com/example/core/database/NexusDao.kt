@@ -165,6 +165,12 @@ interface NexusDao {
     @Query("DELETE FROM project_tasks WHERE id = :taskId")
     suspend fun deleteTaskById(taskId: String)
 
+    @Query("DELETE FROM project_tasks WHERE projectId = :projectId AND githubIssueNumber > 0")
+    suspend fun deleteGitHubTasksForProject(projectId: String)
+
+    @Query("DELETE FROM projects WHERE communityId = :communityId AND isGitHubLinked = 1")
+    suspend fun deleteGitHubProjects(communityId: String)
+
     // Project Files (GitHub-style explorer)
     @Query("SELECT * FROM project_files WHERE projectId = :projectId ORDER BY isDirectory DESC, path ASC")
     fun observeProjectFiles(projectId: String): Flow<List<ProjectFileEntity>>
@@ -175,6 +181,9 @@ interface NexusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProjectFile(item: ProjectFileEntity)
 
+    @Query("DELETE FROM project_files WHERE projectId = :projectId")
+    suspend fun deleteProjectFiles(projectId: String)
+
     // Project Commits
     @Query("SELECT * FROM project_commits WHERE projectId = :projectId ORDER BY createdAt DESC")
     fun observeProjectCommits(projectId: String): Flow<List<ProjectCommitEntity>>
@@ -184,6 +193,9 @@ interface NexusDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProjectCommit(item: ProjectCommitEntity)
+
+    @Query("DELETE FROM project_commits WHERE projectId = :projectId")
+    suspend fun deleteProjectCommits(projectId: String)
 
     // Project Designs
     @Query("SELECT * FROM project_designs WHERE projectId = :projectId ORDER BY updatedAt DESC")

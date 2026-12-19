@@ -78,7 +78,10 @@ import com.example.core.designsystem.NexusCosmicBackground
 import com.example.feature.auth.InviteGateScreen
 import com.example.feature.connect.ConnectScreen
 import com.example.feature.connect.MessagingScreen
+import com.example.feature.explore.CreateGitHubRepoDialog
 import com.example.feature.explore.ExploreScreen
+import com.example.feature.explore.GitHubConnectionSheet
+import com.example.feature.explore.GitHubRepoDetailScreen
 import com.example.feature.explore.ProjectDetailScreen
 import com.example.feature.home.HomeScreen
 import com.example.feature.home.NotificationsSheet
@@ -168,6 +171,11 @@ private fun NexusLabApp(
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
     val pendingOps by vm.pendingOperations.collectAsStateWithLifecycle()
+    val gitHubState by vm.gitHubState.collectAsStateWithLifecycle()
+    val gitHubLiveRepo by vm.gitHubLiveRepo.collectAsStateWithLifecycle()
+    val gitHubDirPath by vm.gitHubDirPath.collectAsStateWithLifecycle()
+    val gitHubBusy by vm.gitHubBusy.collectAsStateWithLifecycle()
+    val gitHubOpenFile by vm.gitHubOpenFile.collectAsStateWithLifecycle()
 
     val currentUser = remember(members, activeCommunityId) { vm.currentUser }
     val activeCommunity = remember(communities, activeCommunityId) {
@@ -182,6 +190,8 @@ private fun NexusLabApp(
     var openProjectId by remember { mutableStateOf<String?>(null) }
     var activeCall by remember { mutableStateOf<Pair<MemberEntity, Boolean>?>(null) }
     var showNotifications by remember { mutableStateOf(false) }
+    var showGitHubSheet by remember { mutableStateOf(false) }
+    var showCreateGitHubRepo by remember { mutableStateOf(false) }
     var exploreInitialTab by remember { mutableStateOf<String?>(null) }
     var pendingSwitchSession by remember { mutableStateOf<LiveSessionEntity?>(null) }
 
@@ -266,51 +276,84 @@ private fun NexusLabApp(
             return@BoxWithConstraints
         }
 
-        // GitHub-style Project Repository Detail overlay
+        // Repository Detail overlay (live GitHub control vs local project workspace)
         if (openProject != null) {
-            val projFiles by remember(openProject.id) { vm.observeProjectFiles(openProject.id) }
-                .collectAsStateWithLifecycle(initialValue = emptyList())
-            val projCommits by remember(openProject.id) { vm.observeProjectCommits(openProject.id) }
-                .collectAsStateWithLifecycle(initialValue = emptyList())
-            val projDesigns by remember(openProject.id) { vm.observeProjectDesigns(openProject.id) }
-                .collectAsStateWithLifecycle(initialValue = emptyList())
-            val projTasks = remember(allTasks, openProject.id) {
-                allTasks.filter { it.projectId == openProject.id }
-            }
-            ProjectDetailScreen(
-                project = openProject,
-                files = projFiles,
-                tasks = projTasks,
-                designs = projDesigns,
-                commits = projCommits,
-                members = members,
-                currentUser = currentUser,
-                onBack = { openProjectId = null },
-                onToggleStar = { vm.toggleProjectStar(openProject) },
-                onCreateFile = { path, lang, content, msg ->
-                    vm.createProjectFile(openProject.id, path, lang, content, msg)
-                },
-                onCreateTask = { title, assignee, priority, desc, labels ->
-                    vm.createTask(openProject.id, title, assignee, priority, desc, labels)
-                },
-                onCycleTaskStatus = { vm.cycleTaskStatus(it) },
-                onDeleteTask = { vm.deleteTask(it) },
-                onCreateDesign = { title, category, screenName, spec, accentHex ->
-                    vm.createProjectDesign(openProject.id, title, category, screenName, spec, accentHex)
-                },
-                onToggleDesignLike = { vm.toggleDesignLike(it) },
-                onCycleDesignStatus = { vm.cycleDesignStatus(it) },
-                onStartStandup = { title ->
-                    vm.startQuickLiveSession(title, "VIDEO") { id ->
+            if (openProject.isGitHubLinked && gitHubState.isConnected) {
+                GitHubRepoDetailScreen(
+                    project = openProject,
+                    liveRepo = gitHubLiveRepo?.takeIf { it.fullName == openProject.githubFullName },
+                    currentDirPath = gitHubDirPath,
+                    openFile = gitHubOpenFile,
+                    isBusy = gitHubBusy,
+                    onBack = {
+                        vm.clearGitHubLiveRepo()
                         openProjectId = null
-                        openLiveSessionId = id
+                    },
+                    onRefresh = { branch -> vm.loadGitHubRepo(openProject, branch) },
+                    onToggleStar = { vm.toggleProjectStar(openProject) },
+                    onBrowseDir = { path, branch -> vm.browseGitHubDir(openProject, path, branch) },
+                    onOpenFile = { path, branch -> vm.openGitHubFile(openProject, path, branch) },
+                    onCloseFile = { vm.closeGitHubFile() },
+                    onCommitFile = { path, branch, content, msg, sha ->
+                        vm.commitGitHubFile(openProject, path, branch, content, msg, sha)
+                    },
+                    onCreateIssue = { title, body, labels -> vm.createGitHubIssue(openProject, title, body, labels) },
+                    onToggleIssueState = { issue -> vm.toggleGitHubIssueState(openProject, issue) },
+                    onRerunWorkflow = { runId -> vm.rerunGitHubWorkflow(openProject, runId) },
+                    onUpdateRepoSettings = { desc, priv -> vm.updateGitHubRepo(openProject, desc, priv) },
+                    onStartStandup = { title ->
+                        vm.startQuickLiveSession(title, "VIDEO") { id ->
+                            vm.clearGitHubLiveRepo()
+                            openProjectId = null
+                            openLiveSessionId = id
+                        }
                     }
-                },
-                onCallMember = { member, isVideo ->
-                    openProjectId = null
-                    activeCall = member to isVideo
+                )
+            } else {
+                val projFiles by remember(openProject.id) { vm.observeProjectFiles(openProject.id) }
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                val projCommits by remember(openProject.id) { vm.observeProjectCommits(openProject.id) }
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                val projDesigns by remember(openProject.id) { vm.observeProjectDesigns(openProject.id) }
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                val projTasks = remember(allTasks, openProject.id) {
+                    allTasks.filter { it.projectId == openProject.id }
                 }
-            )
+                ProjectDetailScreen(
+                    project = openProject,
+                    files = projFiles,
+                    tasks = projTasks,
+                    designs = projDesigns,
+                    commits = projCommits,
+                    members = members,
+                    currentUser = currentUser,
+                    onBack = { openProjectId = null },
+                    onToggleStar = { vm.toggleProjectStar(openProject) },
+                    onCreateFile = { path, lang, content, msg ->
+                        vm.createProjectFile(openProject.id, path, lang, content, msg)
+                    },
+                    onCreateTask = { title, assignee, priority, desc, labels ->
+                        vm.createTask(openProject.id, title, assignee, priority, desc, labels)
+                    },
+                    onCycleTaskStatus = { vm.cycleTaskStatus(it) },
+                    onDeleteTask = { vm.deleteTask(it) },
+                    onCreateDesign = { title, category, screenName, spec, accentHex ->
+                        vm.createProjectDesign(openProject.id, title, category, screenName, spec, accentHex)
+                    },
+                    onToggleDesignLike = { vm.toggleDesignLike(it) },
+                    onCycleDesignStatus = { vm.cycleDesignStatus(it) },
+                    onStartStandup = { title ->
+                        vm.startQuickLiveSession(title, "VIDEO") { id ->
+                            openProjectId = null
+                            openLiveSessionId = id
+                        }
+                    },
+                    onCallMember = { member, isVideo ->
+                        openProjectId = null
+                        activeCall = member to isVideo
+                    }
+                )
+            }
             return@BoxWithConstraints
         }
 
@@ -483,7 +526,11 @@ private fun NexusLabApp(
                         onAddThoughtReply = { th, text -> vm.addThoughtReply(th, text) },
                         onToggleEventRsvp = { vm.toggleEventRegistration(it) },
                         onOpenLiveSession = handleOpenLiveSession,
-                        onStartProjectStandup = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } }
+                        onStartProjectStandup = { title -> vm.startQuickLiveSession(title, "VIDEO") { openLiveSessionId = it } },
+                        gitHubState = gitHubState,
+                        onOpenGitHubSheet = { showGitHubSheet = true },
+                        onSyncGitHub = { vm.syncGitHubRepos() },
+                        onCreateGitHubRepo = { showCreateGitHubRepo = true }
                     )
                     TopDestination.PROFILE -> ProfileScreen(
                         currentUser = currentUser,
@@ -630,6 +677,29 @@ private fun NexusLabApp(
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingSwitchSession = null }) { Text("Stay") }
+                }
+            )
+        }
+
+        if (showGitHubSheet) {
+            GitHubConnectionSheet(
+                state = gitHubState,
+                onDismiss = { showGitHubSheet = false },
+                onConnect = { token -> vm.connectGitHub(token) { showGitHubSheet = false } },
+                onSync = { vm.syncGitHubRepos() },
+                onOpenNewRepo = { showCreateGitHubRepo = true },
+                onDisconnect = { vm.disconnectGitHub() }
+            )
+        }
+
+        if (showCreateGitHubRepo) {
+            CreateGitHubRepoDialog(
+                onDismiss = { showCreateGitHubRepo = false },
+                onCreate = { name, desc, isPriv, autoInit ->
+                    showCreateGitHubRepo = false
+                    vm.createGitHubRepo(name, desc, isPriv, autoInit) { created ->
+                        openProjectId = created.id
+                    }
                 }
             )
         }

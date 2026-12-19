@@ -73,6 +73,7 @@ import com.example.core.database.ThoughtEntity
 import com.example.core.database.ThoughtReplyEntity
 import com.example.core.designsystem.CosmicCyan
 import com.example.core.designsystem.CosmicViolet
+import com.example.core.github.GitHubConnectionState
 import com.example.ui.theme.NexusTheme
 import kotlinx.coroutines.flow.Flow
 
@@ -123,7 +124,11 @@ fun ExploreScreen(
     onAddThoughtReply: (ThoughtEntity, String) -> Unit = { _, _ -> },
     onToggleEventRsvp: (EventEntity) -> Unit,
     onOpenLiveSession: (String) -> Unit,
-    onStartProjectStandup: (String) -> Unit = {}
+    onStartProjectStandup: (String) -> Unit = {},
+    gitHubState: GitHubConnectionState = GitHubConnectionState(),
+    onOpenGitHubSheet: () -> Unit = {},
+    onSyncGitHub: () -> Unit = {},
+    onCreateGitHubRepo: () -> Unit = {}
 ) {
     val nc = NexusTheme.colors
     val teamList = remember(memberNames) {
@@ -381,6 +386,10 @@ fun ExploreScreen(
                         allDesigns = allDesigns,
                         teamList = teamList,
                         searchQuery = searchQuery,
+                        gitHubState = gitHubState,
+                        onOpenGitHubSheet = onOpenGitHubSheet,
+                        onSyncGitHub = onSyncGitHub,
+                        onCreateGitHubRepo = onCreateGitHubRepo,
                         onOpenProject = onOpenProject,
                         onToggleStar = onToggleProjectStar,
                         onAddTask = { addTaskProject = it },

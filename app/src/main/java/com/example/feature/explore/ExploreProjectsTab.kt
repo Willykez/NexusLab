@@ -28,7 +28,9 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Videocam
@@ -59,6 +61,7 @@ import com.example.core.designsystem.NexusEmptyState
 import com.example.core.designsystem.NexusGlassCard
 import com.example.core.designsystem.NexusGradientPillButton
 import com.example.core.designsystem.formatRelativeTime
+import com.example.core.github.GitHubConnectionState
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NexusTheme
 
@@ -69,6 +72,10 @@ internal fun ExploreProjectsTab(
     allDesigns: List<ProjectDesignEntity>,
     teamList: List<String>,
     searchQuery: String,
+    gitHubState: GitHubConnectionState = GitHubConnectionState(),
+    onOpenGitHubSheet: () -> Unit = {},
+    onSyncGitHub: () -> Unit = {},
+    onCreateGitHubRepo: () -> Unit = {},
     onOpenProject: (ProjectEntity) -> Unit,
     onToggleStar: (ProjectEntity) -> Unit,
     onAddTask: (ProjectEntity) -> Unit,
@@ -84,9 +91,14 @@ internal fun ExploreProjectsTab(
 
     val filteredProjects = remember(projects, searchQuery, statusFilter) {
         projects.filter { p ->
-            val matchStatus = statusFilter == "ALL" || p.status == statusFilter
+            val matchStatus = when (statusFilter) {
+                "ALL" -> true
+                "GITHUB" -> p.isGitHubLinked
+                else -> p.status == statusFilter
+            }
             val matchQuery = searchQuery.isBlank() ||
                 p.name.contains(searchQuery, true) ||
+                p.githubFullName.contains(searchQuery, true) ||
                 p.description.contains(searchQuery, true) ||
                 p.primaryLanguage.contains(searchQuery, true) ||
                 p.milestoneTitle.contains(searchQuery, true)
@@ -99,6 +111,16 @@ internal fun ExploreProjectsTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // GitHub Token Connection & Sync Card
+        item {
+            GitHubConnectionBanner(
+                state = gitHubState,
+                onOpenSheet = onOpenGitHubSheet,
+                onSync = onSyncGitHub,
+                onNewRepo = onCreateGitHubRepo
+            )
+        }
+
         // Portfolio Delivery Card
         item {
             NexusGlassCard(borderColor = nc.accentMint.copy(alpha = 0.45f), contentPadding = 15.dp) {
@@ -122,11 +144,19 @@ internal fun ExploreProjectsTab(
         // Repository filter chips
         item {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ALL", "ACTIVE", "PLANNING", "COMPLETED").forEach { st ->
+                listOf("ALL", "GITHUB", "ACTIVE", "PLANNING", "COMPLETED").forEach { st ->
                     FilterChip(
                         selected = statusFilter == st,
                         onClick = { statusFilter = st },
-                        label = { Text(if (st == "ALL") "All Repos" else st.lowercase().replaceFirstChar { it.uppercase() }) }
+                        label = {
+                            Text(
+                                when (st) {
+                                    "ALL" -> "All Repos"
+                                    "GITHUB" -> "GitHub (${projects.count { it.isGitHubLinked }})"
+                                    else -> st.lowercase().replaceFirstChar { it.uppercase() }
+                                }
+                            )
+                        }
                     )
                 }
             }
@@ -155,7 +185,11 @@ internal fun ExploreProjectsTab(
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = project.repositoryUrl.substringBeforeLast('/').ifBlank { "dizmacy-developers" },
+                                text = if (project.isGitHubLinked && project.githubFullName.contains("/")) {
+                                    project.githubFullName.substringBefore("/")
+                                } else {
+                                    project.repositoryUrl.substringBeforeLast('/').ifBlank { "dizmacy-developers" }
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -179,11 +213,21 @@ internal fun ExploreProjectsTab(
 
                     // Repo stats row (GitHub style)
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (project.isGitHubLinked) {
+                            NexusBadge(
+                                label = if (project.isPrivate) "PRIVATE" else "GITHUB",
+                                color = if (project.isPrivate) nc.accentAmber else nc.accentMint,
+                                containerColor = if (project.isPrivate) nc.amberMuted else nc.mintMuted,
+                                icon = if (project.isPrivate) Icons.Rounded.Lock else Icons.Rounded.CloudDone
+                            )
+                        }
                         NexusBadge(label = project.primaryLanguage, color = nc.accentCyan, containerColor = nc.cyanMuted)
                         NexusBadge(label = project.defaultBranch, color = nc.accentViolet, containerColor = nc.violetMuted, icon = Icons.Rounded.AccountTree)
                         NexusBadge(label = "${project.starsCount}", color = nc.accentAmber, containerColor = nc.amberMuted, icon = Icons.Rounded.Star)
-                        NexusBadge(label = "$openCount open", color = nc.accentMint, containerColor = nc.mintMuted, icon = Icons.Rounded.BugReport)
-                        NexusBadge(label = "$designCount specs", color = nc.accentPink, containerColor = nc.pinkMuted, icon = Icons.Rounded.Palette)
+                        NexusBadge(label = "${if (project.isGitHubLinked && pTasks.isEmpty()) project.openIssuesCount else openCount} open", color = nc.accentMint, containerColor = nc.mintMuted, icon = Icons.Rounded.BugReport)
+                        if (designCount > 0 || !project.isGitHubLinked) {
+                            NexusBadge(label = "$designCount specs", color = nc.accentPink, containerColor = nc.pinkMuted, icon = Icons.Rounded.Palette)
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
 

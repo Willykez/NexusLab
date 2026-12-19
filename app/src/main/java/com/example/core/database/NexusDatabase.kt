@@ -30,7 +30,7 @@ import androidx.room.RoomDatabase
         AuditLogEntity::class,
         PendingOperationEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {

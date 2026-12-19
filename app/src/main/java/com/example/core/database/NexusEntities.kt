@@ -177,6 +177,11 @@ data class ProjectEntity(
     val isStarred: Boolean = false,
     val license: String = "MIT",
     val readmeMarkdown: String = "",
+    val isGitHubLinked: Boolean = false,
+    val githubFullName: String = "",
+    val isPrivate: Boolean = false,
+    val forksCount: Int = 0,
+    val openIssuesCount: Int = 0,
     val updatedAt: Long
 )
 
@@ -191,7 +196,8 @@ data class ProjectTaskEntity(
     val description: String = "",
     val labels: String = "",
     val createdAt: Long,
-    val updatedAt: Long = createdAt
+    val updatedAt: Long = createdAt,
+    val githubIssueNumber: Int = 0
 )
 
 @Entity(tableName = "project_files")
