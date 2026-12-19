@@ -1,0 +1,6 @@
+{
+  "name": "NexusLab",
+  "description": "Private collaborative technology-learning workspace for messaging, live stages, knowledge, lab experiments, and projects.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

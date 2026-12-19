@@ -1,0 +1,2934 @@
+NexusLab — Final Engineering & Implementation Blueprint
+
+(Architecture finalized) (Android native · Advanced engineering)
+
+Product: NexusLab Tagline: Learn Together. Build Together. Think Beyond. Initial deployment: One private technology-learning team. Future expansion: Multiple independent communities and organizations. Platform: Native Android using Kotlin and Jetpack Compose. Backend: Supabase and PostgreSQL. Live infrastructure: LiveKit. AI: Deliberately excluded from the initial implementation.
+
+I would treat NexusLab as a production-oriented software engineering project, not a prototype that happens to have a chat screen.
+
+The architecture will support the complete product vision from the beginning, but implementation will be incremental. We will establish the correct foundations for future capabilities without prematurely building features that the team cannot yet use.
+
+1. Final product definition
+
+NexusLab is a private, invitation-based collaborative technology-learning platform where members can communicate, organize technical discussions, conduct live sessions, share resources, document discoveries, perform experiments and develop software projects.
+
+Its initial deployment has one private community, but its data model supports multiple communities without requiring a database redesign.
+
+Locked product decisions
+
+Decision	Final specification
+
+Community	One private community initially
+Expansion	Multi-community architecture
+Registration	Invitation-only
+Authentication	Supabase Auth
+Membership	Explicit invitations and approvals
+Roles	Owner, admin, moderator, member
+Communication	Channels, DMs, threads, forums
+Live	Voice, video, live stages, screen sharing
+Knowledge	Articles, resources, version history
+Collaboration	Ideas, projects, tasks, experiments
+AI	Deferred to a later development phase
+Mobile	Android native
+Offline	Local persistence and synchronization
+Security	PostgreSQL RLS and server-side authorization
+
+
+Product scope
+
+NexusLab ecosystem
+
+Shared platform foundation
+
+Identity · Permissions · Database · Storage · Realtime · Notifications · Offline synchronization
+
+
+---
+
+2. System architecture
+
+2.1 Architectural approach
+
+Use a modular monolith backend with a modular Android client.
+
+This is intentional.
+
+Microservices would introduce unnecessary operational complexity for an initial private community. We can still maintain strict module boundaries, separate responsibilities and independent service interfaces.
+
+The backend can later extract high-load services without changing the product's domain model.
+
+flowchart TB
+    subgraph ANDROID["NexusLab Android"]
+        UI["Jetpack Compose UI"]
+        VM["ViewModels / StateFlow"]
+        DOMAIN["Domain Use Cases"]
+        REPO["Repository Interfaces"]
+        LOCAL["Room + DataStore"]
+        UI --> VM
+        VM --> DOMAIN
+        DOMAIN --> REPO
+        REPO <--> LOCAL
+    end
+
+    subgraph BACKEND["Supabase Backend"]
+        AUTH["Supabase Auth"]
+        DB["PostgreSQL"]
+        RT["Realtime"]
+        STORAGE["Storage"]
+        EDGE["Edge Functions"]
+    end
+
+    subgraph MEDIA["Live Media Infrastructure"]
+        LK["LiveKit Server"]
+        SFU["Media SFU"]
+        TURN["TURN Infrastructure"]
+    end
+
+    subgraph EXTERNAL["External Infrastructure"]
+        FCM["Firebase Cloud Messaging"]
+        GH["GitHub Actions"]
+    end
+
+    REPO <--> AUTH
+    REPO <--> DB
+    REPO <--> RT
+    REPO <--> STORAGE
+    REPO <--> EDGE
+    EDGE <--> LK
+    LK <--> SFU
+    LK <--> TURN
+    EDGE --> FCM
+    GH --> ANDROID
+    GH --> BACKEND
+
+2.2 Responsibilities
+
+Component	Responsibility
+
+Android	User experience and local application logic
+Supabase Auth	Identity and authentication
+PostgreSQL	Persistent application data
+RLS	Database-level access control
+Supabase Realtime	Messaging updates and presence
+Supabase Storage	Documents, images and attachments
+Edge Functions	Privileged business operations
+LiveKit	Audio/video signaling and media rooms
+FCM	Background push notifications
+Room	Local data persistence
+WorkManager	Deferred synchronization
+GitHub Actions	Automated testing and releases
+
+
+Important architectural boundary: Android clients never receive privileged backend credentials. They use authenticated user sessions. Privileged operations are executed through protected backend functions.
+
+2.3 Deployment environments
+
+Establish three environments:
+
+Environment	Purpose
+
+Local	Development and automated integration testing
+Staging	Pre-release testing with test users
+Production	Actual NexusLab community
+
+
+Use separate Supabase projects, LiveKit credentials, Firebase configurations and storage buckets for staging and production.
+
+Never use production user data as an ordinary test fixture.
+
+
+---
+
+3. Finalized Android module boundaries
+
+The Android codebase will use Gradle multi-module architecture.
+
+I recommend separating modules by business capability and technical responsibility.
+
+3.1 Project structure
+
+NexusLab/
+│
+├── app/
+│   ├── src/main/
+│   ├── src/test/
+│   └── src/androidTest/
+│
+├── build-logic/
+│   ├── convention/
+│   └── gradle/
+│
+├── core/
+│   ├── common/
+│   ├── model/
+│   ├── domain/
+│   ├── designsystem/
+│   ├── ui/
+│   ├── navigation/
+│   ├── network/
+│   ├── database/
+│   ├── datastore/
+│   ├── security/
+│   ├── realtime/
+│   ├── storage/
+│   └── testing/
+│
+├── feature/
+│   ├── auth/
+│   ├── onboarding/
+│   ├── home/
+│   ├── community/
+│   ├── connect/
+│   ├── messaging/
+│   ├── conversations/
+│   ├── threads/
+│   ├── live/
+│   ├── ideas/
+│   ├── knowledge/
+│   ├── lab/
+│   ├── projects/
+│   ├── events/
+│   ├── search/
+│   ├── notifications/
+│   ├── profile/
+│   └── admin/
+│
+├── data/
+│   ├── auth/
+│   ├── community/
+│   ├── messaging/
+│   ├── live/
+│   ├── ideas/
+│   ├── knowledge/
+│   ├── lab/
+│   ├── projects/
+│   ├── events/
+│   └── notifications/
+│
+├── integrations/
+│   ├── supabase/
+│   ├── livekit/
+│   ├── firebase/
+│   └── github/
+│
+├── supabase/
+│   ├── migrations/
+│   ├── functions/
+│   ├── tests/
+│   └── seed/
+│
+├── docs/
+│   ├── ARCHITECTURE.md
+│   ├── DATABASE.md
+│   ├── SECURITY.md
+│   ├── API_CONTRACTS.md
+│   ├── REALTIME.md
+│   ├── UI_DESIGN_SYSTEM.md
+│   ├── TESTING.md
+│   ├── DEPLOYMENT.md
+│   └── CONTRIBUTING.md
+│
+├── gradle/
+├── gradle/libs.versions.toml
+├── settings.gradle.kts
+├── build.gradle.kts
+├── gradle.properties
+├── .env.example
+├── .gitignore
+└── README.md
+
+3.2 Module ownership
+
+Module	Owns
+
+core:model	Shared domain models
+core:domain	Use cases and repository contracts
+core:designsystem	Colors, typography, components
+core:navigation	Navigation graph and routes
+core:network	HTTP client and serialization
+core:database	Room entities, DAOs and migrations
+core:realtime	Realtime subscriptions
+core:security	Session and secure credential handling
+feature:connect	Channel discovery and communication UI
+feature:messaging	Message composer and message timeline
+feature:conversations	Direct messaging
+feature:threads	Threaded discussions
+feature:live	Voice/video experience
+feature:knowledge	Article reader and editor
+feature:lab	Coding experiments
+feature:projects	Project and task management
+data:*	Repository implementations
+integrations:*	External SDK adapters
+
+
+Dependency rules
+
+1. Features must not depend directly on other feature implementations.
+2. Features use shared domain contracts.
+3. Data modules implement repository interfaces.
+4. Integrations hide vendor-specific SDKs.
+5. The application module composes everything.
+6. Domain code must not depend on Compose, Android UI or Supabase SDK classes.
+
+This makes it possible to replace a backend implementation without rewriting every screen.
+
+3.3 Dependency management
+
+Use a Gradle version catalog.
+
+Recommended dependency families:
+
+- Kotlin and Android Gradle Plugin.
+- Compose BOM and Material 3.
+- Hilt.
+- Kotlin Coroutines and Flow.
+- Navigation Compose.
+- Room.
+- DataStore.
+- Ktor Client.
+- Supabase Kotlin SDK.
+- LiveKit Android SDK.
+- Firebase Messaging.
+- WorkManager.
+- JUnit and MockK.
+- Turbine.
+- Compose UI testing.
+
+Pin compatible versions centrally in gradle/libs.versions.toml. Do not independently upgrade related Kotlin, Compose compiler/plugin and Android Gradle components without compatibility testing.
+
+
+---
+
+4. Complete database architecture
+
+The database must support today's single community and tomorrow's multi-community system.
+
+The most important design decision is tenant isolation.
+
+Even though only one community will exist initially, nearly all community-owned records must have a community_id.
+
+4.1 Entity relationship model
+
+erDiagram
+    AUTH_USERS ||--|| PROFILES : has
+    PROFILES ||--o{ COMMUNITY_MEMBERS : joins
+    COMMUNITIES ||--o{ COMMUNITY_MEMBERS : contains
+    COMMUNITIES ||--o{ SPACES : contains
+    SPACES ||--o{ CHANNELS : contains
+    CHANNELS ||--o{ MESSAGES : contains
+    PROFILES ||--o{ MESSAGES : sends
+    MESSAGES ||--o{ MESSAGE_REACTIONS : receives
+    MESSAGES ||--o{ MESSAGES : replies_to
+    COMMUNITIES ||--o{ IDEAS : owns
+    IDEAS ||--o{ IDEA_COMMENTS : contains
+    COMMUNITIES ||--o{ ARTICLES : owns
+    ARTICLES ||--o{ ARTICLE_VERSIONS : has
+    COMMUNITIES ||--o{ PROJECTS : owns
+    PROJECTS ||--o{ PROJECT_TASKS : contains
+    COMMUNITIES ||--o{ LIVE_SESSIONS : hosts
+    LIVE_SESSIONS ||--o{ LIVE_PARTICIPANTS : contains
+    COMMUNITIES ||--o{ EVENTS : schedules
+    PROFILES ||--o{ NOTIFICATIONS : receives
+    COMMUNITIES ||--o{ INVITATIONS : issues
+
+4.2 Database schemas
+
+I recommend using PostgreSQL's public schema for client-accessible application entities, auth for Supabase-managed identity, and a restricted private schema for internal functions and security helpers.
+
+A. Identity and membership
+
+Table	Purpose
+
+profiles	User profile
+communities	Independent learning communities
+community_members	Membership and roles
+invitations	Invitation management
+member_skills	Technical skills
+skills	Skill catalog
+user_devices	Device registration
+
+
+B. Community organization
+
+Table	Purpose
+
+spaces	Subject or team spaces
+space_members	Space membership
+channels	Communication channels
+channel_members	Private channel membership
+channel_pins	Pinned messages and resources
+
+
+C. Communication
+
+Table	Purpose
+
+conversations	Direct-message conversations
+conversation_members	DM participants
+messages	Channel and DM messages
+message_attachments	Message files
+message_reactions	Reactions
+message_bookmarks	Saved messages
+message_edits	Message edit history
+polls	Message polls
+poll_options	Poll choices
+poll_votes	Votes
+read_receipts	Reading progress
+
+
+D. Live communication
+
+Table	Purpose
+
+live_sessions	Voice, video and stage sessions
+live_participants	Attendance and participation
+live_speakers	Approved speakers
+live_recordings	Recording metadata and consent
+live_notes	Session notes
+live_transcripts	Optional transcript segments
+
+
+E. Ideas and knowledge
+
+Table	Purpose
+
+ideas	Technical proposals
+idea_comments	Idea discussions
+idea_votes	Voting
+idea_attachments	Idea files
+articles	Knowledge articles
+article_versions	Article history
+article_categories	Knowledge categories
+article_category_links	Category relationships
+article_tags	Article tags
+knowledge_tags	Tag catalog
+article_relations	Related concepts and articles
+
+
+F. Lab and projects
+
+Table	Purpose
+
+experiments	Coding experiments
+experiment_files	Experiment files
+experiment_runs	Execution metadata
+experiment_comments	Experiment discussions
+projects	Collaborative projects
+project_members	Project membership
+project_tasks	Tasks
+project_milestones	Milestones
+project_resources	Project files
+project_repositories	GitHub integrations
+
+
+G. Events and system operations
+
+Table	Purpose
+
+events	Scheduled activities
+event_registrations	Participation
+notifications	In-app notifications
+activity_events	Activity timeline
+reports	Moderation reports
+moderation_actions	Administrative actions
+audit_logs	Sensitive administrative operations
+idempotency_keys	Safe request retries
+
+
+This is the complete planned logical model. Some tables, particularly AI-related future tables, are deliberately excluded because AI is not part of the initial release.
+
+5. Supabase migrations and database implementation
+
+I recommend treating database changes as version-controlled application code.
+
+Never manually create production tables through the Supabase dashboard and leave the migration history behind.
+
+Every schema change must be reproducible from the repository.
+
+5.1 Migration sequence
+
+Use timestamped SQL migrations:
+
+supabase/
+├── migrations/
+│   ├── 20261218000100_extensions_and_schemas.sql
+│   ├── 20261218000200_identity_and_communities.sql
+│   ├── 20261218000300_spaces_and_channels.sql
+│   ├── 20261218000400_messaging_and_threads.sql
+│   ├── 20261218000500_live_sessions.sql
+│   ├── 20261218000600_ideas_and_knowledge.sql
+│   ├── 20261218000700_lab_and_projects.sql
+│   ├── 20261218000800_events_and_notifications.sql
+│   ├── 20261218000900_security_functions.sql
+│   ├── 20261218001000_rls_policies.sql
+│   ├── 20261218001100_storage_policies.sql
+│   ├── 20261218001200_realtime_configuration.sql
+│   └── 20261218001300_indexes_and_search.sql
+│
+├── functions/
+│   ├── invite-member/
+│   ├── accept-invitation/
+│   ├── create-live-token/
+│   ├── send-push/
+│   ├── process-attachment/
+│   └── create-project-from-idea/
+│
+├── seed/
+│   └── development.sql
+│
+└── config.toml
+
+These are planned migration filenames. The following SQL is the implementation baseline; the files should be separated according to this sequence when committed.
+
+5.2 Migration 001 — Extensions and shared types
+
+create extension if not exists pgcrypto;
+create extension if not exists citext;
+
+create schema if not exists private;
+
+create type public.community_role as enum (
+    'owner',
+    'admin',
+    'moderator',
+    'member'
+);
+
+create type public.channel_type as enum (
+    'text',
+    'announcement',
+    'forum',
+    'qa',
+    'resource'
+);
+
+create type public.invitation_status as enum (
+    'pending',
+    'accepted',
+    'revoked',
+    'expired'
+);
+
+create type public.live_session_type as enum (
+    'voice',
+    'video',
+    'stage'
+);
+
+create type public.live_session_status as enum (
+    'scheduled',
+    'live',
+    'ended',
+    'cancelled'
+);
+
+create type public.idea_status as enum (
+    'proposed',
+    'discussing',
+    'approved',
+    'in_progress',
+    'completed',
+    'rejected',
+    'archived'
+);
+
+create type public.project_status as enum (
+    'planning',
+    'active',
+    'paused',
+    'completed',
+    'archived'
+);
+
+create type public.task_status as enum (
+    'todo',
+    'in_progress',
+    'review',
+    'done',
+    'cancelled'
+);
+
+create type public.article_status as enum (
+    'draft',
+    'published',
+    'archived'
+);
+
+5.3 Migration 002 — Identity and communities
+
+create table public.profiles (
+    id uuid primary key references auth.users(id)
+        on delete cascade,
+    username citext unique not null,
+    full_name text not null,
+    avatar_path text,
+    bio text,
+    timezone text default 'Africa/Dar_es_Salaam',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
+create table public.communities (
+    id uuid primary key default gen_random_uuid(),
+    name text not null,
+    slug citext unique not null,
+    description text,
+    owner_id uuid not null references public.profiles(id),
+    is_private boolean not null default true,
+    created_at timestamptz not null default now()
+);
+
+create table public.community_members (
+    community_id uuid not null references public.communities(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    role public.community_role not null default 'member',
+    joined_at timestamptz not null default now(),
+    is_active boolean not null default true,
+    primary key (community_id, user_id)
+);
+
+create table public.invitations (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id)
+        on delete cascade,
+    invited_email citext not null,
+    invited_by uuid not null references public.profiles(id),
+    token_hash text not null unique,
+    intended_role public.community_role not null default 'member',
+    status public.invitation_status not null default 'pending',
+    expires_at timestamptz not null,
+    accepted_by uuid references public.profiles(id),
+    accepted_at timestamptz,
+    created_at timestamptz not null default now()
+);
+
+create index idx_members_user
+    on public.community_members(user_id);
+
+create index idx_invitations_email
+    on public.invitations(invited_email);
+
+create table public.skills (
+    id uuid primary key default gen_random_uuid(),
+    name citext unique not null,
+    category text
+);
+
+create table public.member_skills (
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    skill_id uuid not null references public.skills(id),
+    proficiency smallint check (proficiency between 1 and 5),
+    learning_status text not null default 'learning',
+    primary key (user_id, skill_id)
+);
+
+create table public.user_devices (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    platform text not null,
+    push_token text not null,
+    last_seen_at timestamptz,
+    created_at timestamptz default now(),
+    unique(user_id, push_token)
+);
+
+Invitation tokens must be generated with a cryptographically secure random generator. Store only their hashes. Never expose the token hash through ordinary client queries.
+
+The invitation's email, intended role, expiration and status must all be checked by the server before accepting it.
+
+5.4 Migration 003 — Spaces and channels
+
+create table public.spaces (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id)
+        on delete cascade,
+    name text not null,
+    slug citext not null,
+    description text,
+    created_by uuid not null references public.profiles(id),
+    is_private boolean not null default false,
+    created_at timestamptz not null default now(),
+    unique(community_id, slug)
+);
+
+create table public.space_members (
+    space_id uuid not null references public.spaces(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    joined_at timestamptz default now(),
+    primary key(space_id, user_id)
+);
+
+create table public.channels (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id)
+        on delete cascade,
+    space_id uuid not null references public.spaces(id)
+        on delete cascade,
+    name text not null,
+    description text,
+    type public.channel_type not null default 'text',
+    is_private boolean not null default false,
+    created_by uuid not null references public.profiles(id),
+    created_at timestamptz default now(),
+    unique(space_id, name),
+    unique(id, community_id)
+);
+
+create table public.channel_members (
+    channel_id uuid not null references public.channels(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    notification_level text not null default 'all',
+    joined_at timestamptz default now(),
+    primary key(channel_id, user_id)
+);
+
+create table public.channel_pins (
+    channel_id uuid not null references public.channels(id)
+        on delete cascade,
+    message_id uuid not null,
+    pinned_by uuid not null references public.profiles(id),
+    pinned_at timestamptz default now(),
+    primary key(channel_id, message_id)
+);
+
+5.5 Migration 004 — Messaging
+
+The message model supports both channel messages and direct messages.
+
+Every message belongs to exactly one communication context.
+
+create table public.conversations (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    created_by uuid not null references public.profiles(id),
+    created_at timestamptz default now()
+);
+
+create table public.conversation_members (
+    conversation_id uuid not null references public.conversations(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    joined_at timestamptz default now(),
+    primary key(conversation_id, user_id)
+);
+
+create table public.messages (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    channel_id uuid references public.channels(id),
+    conversation_id uuid references public.conversations(id),
+    sender_id uuid not null references public.profiles(id),
+    parent_message_id uuid references public.messages(id),
+    content text,
+    content_format text not null default 'markdown',
+    client_message_id uuid,
+    created_at timestamptz not null default now(),
+    edited_at timestamptz,
+    deleted_at timestamptz,
+
+    check (
+        num_nonnulls(channel_id, conversation_id) = 1
+    ),
+
+    unique(sender_id, client_message_id),
+    unique(id, channel_id)
+);
+
+create index idx_messages_channel
+    on public.messages(channel_id, created_at desc)
+    where channel_id is not null;
+
+create index idx_messages_conversation
+    on public.messages(conversation_id, created_at desc)
+    where conversation_id is not null;
+
+create index idx_messages_threads
+    on public.messages(parent_message_id, created_at)
+    where parent_message_id is not null;
+
+create table public.message_attachments (
+    id uuid primary key default gen_random_uuid(),
+    message_id uuid not null references public.messages(id)
+        on delete cascade,
+    storage_path text not null,
+    original_filename text,
+    mime_type text not null,
+    file_size bigint not null check(file_size > 0),
+    created_at timestamptz default now()
+);
+
+create table public.message_reactions (
+    message_id uuid not null references public.messages(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    reaction text not null,
+    created_at timestamptz default now(),
+    primary key(message_id, user_id, reaction)
+);
+
+create table public.message_bookmarks (
+    message_id uuid not null references public.messages(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    created_at timestamptz default now(),
+    primary key(message_id, user_id)
+);
+
+create table public.message_edits (
+    id uuid primary key default gen_random_uuid(),
+    message_id uuid not null references public.messages(id)
+        on delete cascade,
+    editor_id uuid not null references public.profiles(id),
+    previous_content text not null,
+    edited_at timestamptz default now()
+);
+
+create table public.polls (
+    id uuid primary key default gen_random_uuid(),
+    message_id uuid not null unique references public.messages(id)
+        on delete cascade,
+    question text not null,
+    is_multiple_choice boolean default false,
+    closes_at timestamptz
+);
+
+create table public.poll_options (
+    id uuid primary key default gen_random_uuid(),
+    poll_id uuid not null references public.polls(id)
+        on delete cascade,
+    option_text text not null
+);
+
+create table public.poll_votes (
+    poll_option_id uuid not null references public.poll_options(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    created_at timestamptz default now(),
+    primary key(poll_option_id, user_id)
+);
+
+create table public.read_receipts (
+    conversation_id uuid not null references public.conversations(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    last_read_message_id uuid references public.messages(id),
+    updated_at timestamptz default now(),
+    primary key(conversation_id, user_id)
+);
+
+For production, add a deferred constraint trigger or a trusted message-writing function to ensure that:
+
+- The selected channel belongs to the same community.
+- The sender belongs to the community.
+- The sender has access to the channel or conversation.
+- A parent message belongs to the same conversation context.
+- A message cannot be attached to an unrelated community.
+
+A normal foreign key to a UUID is not sufficient to guarantee tenant consistency. Composite foreign keys should be added for the corresponding community-owned relationships.
+
+5.6 Migration 005 — Live sessions
+
+create table public.live_sessions (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    space_id uuid references public.spaces(id),
+    channel_id uuid references public.channels(id),
+    host_id uuid not null references public.profiles(id),
+    title text not null,
+    description text,
+    type public.live_session_type not null,
+    status public.live_session_status not null default 'scheduled',
+    scheduled_at timestamptz,
+    started_at timestamptz,
+    ended_at timestamptz,
+    created_at timestamptz default now()
+);
+
+create table public.live_participants (
+    session_id uuid not null references public.live_sessions(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id),
+    role text not null default 'listener',
+    joined_at timestamptz default now(),
+    left_at timestamptz,
+    primary key(session_id, user_id)
+);
+
+create table public.live_speakers (
+    session_id uuid not null references public.live_sessions(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id),
+    approved_by uuid references public.profiles(id),
+    approved_at timestamptz default now(),
+    primary key(session_id, user_id)
+);
+
+create table public.live_recordings (
+    id uuid primary key default gen_random_uuid(),
+    session_id uuid not null references public.live_sessions(id),
+    storage_path text not null,
+    consent_status text not null,
+    duration_seconds bigint,
+    created_at timestamptz default now()
+);
+
+create table public.live_notes (
+    id uuid primary key default gen_random_uuid(),
+    session_id uuid not null references public.live_sessions(id),
+    created_by uuid not null references public.profiles(id),
+    content text not null,
+    created_at timestamptz default now()
+);
+
+create table public.live_transcripts (
+    id uuid primary key default gen_random_uuid(),
+    session_id uuid not null references public.live_sessions(id),
+    speaker_id uuid references public.profiles(id),
+    content text not null,
+    start_offset_ms bigint,
+    end_offset_ms bigint,
+    created_at timestamptz default now()
+);
+
+Do not store LiveKit access tokens in these tables. Generate short-lived tokens on demand and keep the provider's secrets on the server.
+
+5.7 Migration 006 — Ideas and knowledge
+
+create table public.ideas (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    author_id uuid not null references public.profiles(id),
+    title text not null,
+    description text not null,
+    status public.idea_status not null default 'proposed',
+    created_at timestamptz default now(),
+    updated_at timestamptz default now()
+);
+
+create table public.idea_comments (
+    id uuid primary key default gen_random_uuid(),
+    idea_id uuid not null references public.ideas(id)
+        on delete cascade,
+    author_id uuid not null references public.profiles(id),
+    content text not null,
+    created_at timestamptz default now()
+);
+
+create table public.idea_votes (
+    idea_id uuid not null references public.ideas(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    vote smallint not null check(vote in (-1, 1)),
+    primary key(idea_id, user_id)
+);
+
+create table public.idea_attachments (
+    id uuid primary key default gen_random_uuid(),
+    idea_id uuid not null references public.ideas(id)
+        on delete cascade,
+    storage_path text not null,
+    mime_type text,
+    created_at timestamptz default now()
+);
+
+create table public.articles (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    author_id uuid not null references public.profiles(id),
+    title text not null,
+    slug text not null,
+    summary text,
+    content jsonb not null,
+    status public.article_status default 'draft',
+    published_at timestamptz,
+    created_at timestamptz default now(),
+    updated_at timestamptz default now(),
+    unique(community_id, slug)
+);
+
+create table public.article_versions (
+    id uuid primary key default gen_random_uuid(),
+    article_id uuid not null references public.articles(id)
+        on delete cascade,
+    version_number integer not null,
+    content jsonb not null,
+    editor_id uuid not null references public.profiles(id),
+    created_at timestamptz default now(),
+    unique(article_id, version_number)
+);
+
+create table public.article_categories (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    name text not null,
+    unique(community_id, name)
+);
+
+create table public.article_category_links (
+    article_id uuid not null references public.articles(id)
+        on delete cascade,
+    category_id uuid not null references public.article_categories(id)
+        on delete cascade,
+    primary key(article_id, category_id)
+);
+
+create table public.knowledge_tags (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    name citext not null,
+    unique(community_id, name)
+);
+
+create table public.article_tags (
+    article_id uuid not null references public.articles(id)
+        on delete cascade,
+    tag_id uuid not null references public.knowledge_tags(id)
+        on delete cascade,
+    primary key(article_id, tag_id)
+);
+
+create table public.article_relations (
+    source_article_id uuid not null references public.articles(id)
+        on delete cascade,
+    target_article_id uuid not null references public.articles(id)
+        on delete cascade,
+    relation_type text not null,
+    primary key(source_article_id, target_article_id),
+    check(source_article_id <> target_article_id)
+);
+
+Use JSONB for the structured article body so it can support rich text, Markdown-derived blocks, code blocks, tables and diagrams.
+
+Do not treat arbitrary JSON as trusted HTML. Render sanitized, supported content blocks in the Android client.
+
+5.8 Migration 007 — Lab and projects
+
+create table public.experiments (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    creator_id uuid not null references public.profiles(id),
+    title text not null,
+    description text,
+    language text not null,
+    created_at timestamptz default now(),
+    updated_at timestamptz default now()
+);
+
+create table public.experiment_files (
+    id uuid primary key default gen_random_uuid(),
+    experiment_id uuid not null references public.experiments(id)
+        on delete cascade,
+    path text not null,
+    content text,
+    storage_path text,
+    unique(experiment_id, path)
+);
+
+create table public.experiment_runs (
+    id uuid primary key default gen_random_uuid(),
+    experiment_id uuid not null references public.experiments(id),
+    requested_by uuid not null references public.profiles(id),
+    status text not null default 'queued',
+    result_metadata jsonb,
+    created_at timestamptz default now()
+);
+
+create table public.experiment_comments (
+    id uuid primary key default gen_random_uuid(),
+    experiment_id uuid not null references public.experiments(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id),
+    content text not null,
+    created_at timestamptz default now()
+);
+
+create table public.projects (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    space_id uuid references public.spaces(id),
+    created_by uuid not null references public.profiles(id),
+    name text not null,
+    description text,
+    status public.project_status default 'planning',
+    created_at timestamptz default now(),
+    updated_at timestamptz default now()
+);
+
+create table public.project_members (
+    project_id uuid not null references public.projects(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id),
+    role text not null default 'contributor',
+    primary key(project_id, user_id)
+);
+
+create table public.project_tasks (
+    id uuid primary key default gen_random_uuid(),
+    project_id uuid not null references public.projects(id)
+        on delete cascade,
+    title text not null,
+    description text,
+    assignee_id uuid references public.profiles(id),
+    status public.task_status default 'todo',
+    priority smallint default 2,
+    due_at timestamptz,
+    created_at timestamptz default now()
+);
+
+create table public.project_milestones (
+    id uuid primary key default gen_random_uuid(),
+    project_id uuid not null references public.projects(id)
+        on delete cascade,
+    title text not null,
+    due_at timestamptz,
+    completed_at timestamptz
+);
+
+create table public.project_resources (
+    id uuid primary key default gen_random_uuid(),
+    project_id uuid not null references public.projects(id)
+        on delete cascade,
+    storage_path text not null,
+    resource_type text not null,
+    uploaded_by uuid not null references public.profiles(id)
+);
+
+create table public.project_repositories (
+    id uuid primary key default gen_random_uuid(),
+    project_id uuid not null references public.projects(id)
+        on delete cascade,
+    provider text not null,
+    repository_url text not null,
+    created_at timestamptz default now()
+);
+
+Code execution security: experiment_runs is a job record, not permission to execute code inside PostgreSQL or a Supabase Edge Function. Execution must use a separate isolated runner with resource limits, no unrestricted network access and disposable execution environments.
+
+5.9 Migration 008 — Events and platform operations
+
+create table public.events (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    created_by uuid not null references public.profiles(id),
+    title text not null,
+    description text,
+    starts_at timestamptz not null,
+    ends_at timestamptz not null,
+    live_session_id uuid references public.live_sessions(id),
+    created_at timestamptz default now(),
+    check(ends_at > starts_at)
+);
+
+create table public.event_registrations (
+    event_id uuid not null references public.events(id)
+        on delete cascade,
+    user_id uuid not null references public.profiles(id),
+    status text not null default 'registered',
+    created_at timestamptz default now(),
+    primary key(event_id, user_id)
+);
+
+create table public.notifications (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references public.profiles(id)
+        on delete cascade,
+    community_id uuid references public.communities(id),
+    type text not null,
+    payload jsonb not null default '{}',
+    read_at timestamptz,
+    created_at timestamptz default now()
+);
+
+create table public.activity_events (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    actor_id uuid references public.profiles(id),
+    entity_type text not null,
+    entity_id uuid not null,
+    action text not null,
+    metadata jsonb default '{}',
+    created_at timestamptz default now()
+);
+
+create table public.reports (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    reporter_id uuid not null references public.profiles(id),
+    target_type text not null,
+    target_id uuid not null,
+    reason text not null,
+    status text not null default 'open',
+    created_at timestamptz default now()
+);
+
+create table public.moderation_actions (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid not null references public.communities(id),
+    moderator_id uuid not null references public.profiles(id),
+    target_user_id uuid references public.profiles(id),
+    action text not null,
+    reason text,
+    created_at timestamptz default now()
+);
+
+create table public.audit_logs (
+    id uuid primary key default gen_random_uuid(),
+    community_id uuid references public.communities(id),
+    actor_id uuid references public.profiles(id),
+    action text not null,
+    target_type text not null,
+    target_id uuid,
+    metadata jsonb default '{}',
+    created_at timestamptz default now()
+);
+
+create table public.idempotency_keys (
+    user_id uuid not null references public.profiles(id),
+    key uuid not null,
+    operation text not null,
+    response jsonb,
+    created_at timestamptz default now(),
+    expires_at timestamptz not null,
+    primary key(user_id, key)
+);
+
+Audit records should be append-only to ordinary application users. Sensitive audit writes should happen through trusted server-side operations.
+
+
+---
+
+6. Row Level Security and authorization
+
+This is a non-negotiable part of the implementation.
+
+NexusLab will contain private conversations, private documents and administrative operations. RLS must protect them independently of the Android interface.
+
+6.1 Authorization model
+
+The initial permission hierarchy:
+
+Owner
+
+Full community control, ownership transfer and administration.
+
+Administrator
+
+Membership, channels, moderation and configuration.
+
+Moderator
+
+Moderation, reports and community safety.
+
+Member
+
+Ordinary participation, contributions and collaboration.
+
+Roles are not a substitute for resource-specific permissions.
+
+For example, a community member should not automatically see a private channel simply because they belong to the community.
+
+6.2 Security helper functions
+
+Use security-definer functions to avoid recursive RLS policies when checking membership.
+
+create or replace function private.is_community_member(
+    target_community uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (
+        select 1
+        from public.community_members m
+        where m.community_id = target_community
+          and m.user_id = (select auth.uid())
+          and m.is_active = true
+    );
+$$;
+
+create or replace function private.has_community_role(
+    target_community uuid,
+    allowed_roles public.community_role[]
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (
+        select 1
+        from public.community_members m
+        where m.community_id = target_community
+          and m.user_id = (select auth.uid())
+          and m.is_active = true
+          and m.role = any(allowed_roles)
+    );
+$$;
+
+create or replace function private.can_access_channel(
+    target_channel uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (
+        select 1
+        from public.channels c
+        join public.community_members cm
+          on cm.community_id = c.community_id
+        left join public.space_members sm
+          on sm.space_id = c.space_id
+         and sm.user_id = (select auth.uid())
+        left join public.channel_members chm
+          on chm.channel_id = c.id
+         and chm.user_id = (select auth.uid())
+        where c.id = target_channel
+          and cm.user_id = (select auth.uid())
+          and cm.is_active = true
+          and (
+              c.is_private = false
+              or sm.user_id is not null
+              or chm.user_id is not null
+              or cm.role in ('owner', 'admin', 'moderator')
+          )
+    );
+$$;
+
+These functions must be owned by a trusted database role, have a fixed search path, and have narrowly controlled execution privileges. Revoke default public execution and grant access only where required.
+
+A production implementation must also handle community suspension, channel deletion and revoked memberships.
+
+6.3 Enable RLS
+
+Every exposed application table must have RLS enabled.
+
+do $$
+declare
+    table_name text;
+begin
+    foreach table_name in array array[
+        'profiles',
+        'communities',
+        'community_members',
+        'invitations',
+        'spaces',
+        'space_members',
+        'channels',
+        'channel_members',
+        'conversations',
+        'conversation_members',
+        'messages',
+        'message_attachments',
+        'message_reactions',
+        'message_bookmarks',
+        'message_edits',
+        'polls',
+        'poll_options',
+        'poll_votes',
+        'read_receipts',
+        'live_sessions',
+        'live_participants',
+        'live_speakers',
+        'live_recordings',
+        'live_notes',
+        'live_transcripts',
+        'ideas',
+        'idea_comments',
+        'idea_votes',
+        'idea_attachments',
+        'articles',
+        'article_versions',
+        'article_categories',
+        'article_category_links',
+        'knowledge_tags',
+        'article_tags',
+        'article_relations',
+        'experiments',
+        'experiment_files',
+        'experiment_runs',
+        'experiment_comments',
+        'projects',
+        'project_members',
+        'project_tasks',
+        'project_milestones',
+        'project_resources',
+        'project_repositories',
+        'events',
+        'event_registrations',
+        'notifications',
+        'activity_events',
+        'reports',
+        'moderation_actions',
+        'audit_logs',
+        'idempotency_keys',
+        'skills',
+        'member_skills',
+        'user_devices'
+    ]
+    loop
+        execute format(
+            'alter table public.%I enable row level security',
+            table_name
+        );
+    end loop;
+end;
+$$;
+
+6.4 Example policies
+
+Profile visibility:
+
+create policy "Members can view profiles"
+on public.profiles
+for select
+to authenticated
+using (
+    id = (select auth.uid())
+    or exists (
+        select 1
+        from public.community_members mine
+        join public.community_members theirs
+          on theirs.community_id = mine.community_id
+        where mine.user_id = (select auth.uid())
+          and theirs.user_id = profiles.id
+          and mine.is_active
+          and theirs.is_active
+    )
+);
+
+create policy "Users can update own profile"
+on public.profiles
+for update
+to authenticated
+using (id = (select auth.uid()))
+with check (id = (select auth.uid()));
+
+The profile policy must also prevent clients from changing privileged fields or use a restricted update RPC.
+
+Community visibility:
+
+create policy "Members can view their communities"
+on public.communities
+for select
+to authenticated
+using (
+    private.is_community_member(id)
+);
+
+Channel access:
+
+create policy "Members can view accessible channels"
+on public.channels
+for select
+to authenticated
+using (
+    private.can_access_channel(id)
+);
+
+Message access:
+
+create policy "Members can read accessible messages"
+on public.messages
+for select
+to authenticated
+using (
+    (
+        channel_id is not null
+        and private.can_access_channel(channel_id)
+    )
+    or
+    (
+        conversation_id is not null
+        and exists (
+            select 1
+            from public.conversation_members cm
+            where cm.conversation_id = messages.conversation_id
+              and cm.user_id = (select auth.uid())
+        )
+    )
+);
+
+Message insertion:
+
+create policy "Members can send messages"
+on public.messages
+for insert
+to authenticated
+with check (
+    sender_id = (select auth.uid())
+    and (
+        (
+            channel_id is not null
+            and private.can_access_channel(channel_id)
+            and exists (
+                select 1
+                from public.channels c
+                where c.id = channel_id
+                  and c.community_id = messages.community_id
+            )
+        )
+        or
+        (
+            conversation_id is not null
+            and exists (
+                select 1
+                from public.conversations c
+                join public.conversation_members cm
+                  on cm.conversation_id = c.id
+                where c.id = messages.conversation_id
+                  and c.community_id = messages.community_id
+                  and cm.user_id = (select auth.uid())
+            )
+        )
+    )
+);
+
+6.5 Policy matrix
+
+The following is the authorization specification to implement and test for all remaining tables.
+
+Resource	Read	Create	Update/delete
+
+Profiles	Own and permitted community members	Server-created	Own safe fields
+Communities	Active members	Owner-controlled server action	Owner/admin
+Memberships	Community members	Invitation acceptance	Owner/admin
+Invitations	Authorized managers	Admin/owner	Admin/owner
+Spaces	Eligible members	Admin/moderator	Admin/moderator
+Channels	Channel members or eligible public-space members	Admin/moderator	Admin/moderator
+Messages	Context participants	Context participants	Author within edit policy
+Reactions	Context participants	Context participants	Own reactions
+Bookmarks	Own records	Own records	Own records
+Live sessions	Community members with access	Authorized members	Host/moderator
+Live participants	Authorized session members	Server-validated	Own leave / host moderation
+Ideas	Community members	Community members	Author and moderators
+Idea votes	Community members	Community members	Own vote
+Articles	Community members or permitted readers	Community members	Author/editor/admin
+Article versions	Authorized article readers	Trusted publishing operation	Immutable
+Experiments	Community members	Community members	Creator/collaborators
+Projects	Project members or permitted community members	Authorized members	Project managers
+Project tasks	Project members	Project managers	Authorized project members
+Events	Community members	Authorized organizers	Organizer/admin
+Notifications	Recipient only	Trusted backend	Recipient read state
+Audit logs	Authorized administrators	Trusted backend	Immutable
+Reports	Reporter and moderators	Community members	Moderators
+Device tokens	Device owner	Device owner	Device owner
+
+
+This matrix is not a replacement for individual SQL policies. Every table must have its own actual RLS policies, including USING and WITH CHECK conditions where applicable.
+
+Additional security requirement: Avoid exposing sensitive records through broad SECURITY DEFINER functions. Functions that accept IDs must independently validate tenant ownership and permissions.
+
+6.6 Invitation-only authentication
+
+The application should not allow unrestricted public registration.
+
+Recommended registration process:
+
+1. Administrator enters an email address.
+2. Backend checks invitation permissions and community limits.
+3. Backend generates a cryptographically random invitation token.
+4. Backend stores its hash and sends an invitation.
+5. User opens the invitation link.
+6. Backend validates token, expiry, email and status.
+7. Supabase Auth creates or confirms the identity.
+8. A trusted operation creates the profile and membership.
+9. The invitation becomes accepted.
+10. The application opens the community.
+
+Use Supabase Auth's administrative invitation functionality from a trusted Edge Function, not the Android client.
+
+Disable unrestricted public sign-ups at the authentication configuration level. Also enforce invitation acceptance in backend logic, because client-side navigation restrictions do not prevent someone from calling an authentication endpoint directly.
+
+For the initial community, the first owner should be provisioned through a controlled administrative bootstrap procedure.
+
+6.7 Storage architecture
+
+Create private buckets:
+
+Bucket	Purpose
+
+avatars	Profile images
+chat-attachments	Message attachments
+knowledge-resources	Articles and learning materials
+project-files	Project resources
+experiment-files	Coding experiments
+live-recordings	Optional session recordings
+
+
+Storage paths should follow a tenant-aware structure:
+
+community-id/
+    channel-id/
+        message-id/
+            attachment.pdf
+
+community-id/
+    articles/
+        article-id/
+            image.png
+
+community-id/
+    projects/
+        project-id/
+            documentation.pdf
+
+Storage policies must validate the corresponding community and resource membership. Do not assume that a UUID-based path makes a file private.
+
+Use signed URLs for downloads where appropriate, and enforce upload size, file-type and ownership checks.
+
+7. Realtime architecture and event contracts
+
+NexusLab needs several kinds of realtime communication. They should not all be implemented using database change subscriptions.
+
+I recommend three mechanisms:
+
+1. PostgreSQL Changes for persisted records.
+2. Supabase Broadcast and Presence for transient collaboration signals.
+3. LiveKit data channels and media infrastructure for live sessions.
+
+7.1 Event architecture
+
+flowchart TD
+    A[Android Client] --> B[Authenticated Backend]
+    B --> C[(PostgreSQL)]
+    C --> D[Realtime Event]
+    D --> E[Authorized Subscribers]
+    E --> F[Android UI]
+
+    A --> G[Broadcast]
+    G --> H[Typing and transient signals]
+
+    A --> I[Presence]
+    I --> J[Online members]
+
+    A --> K[LiveKit]
+    K --> L[Audio and video]
+    K --> M[Speaker and screen events]
+
+7.2 Persisted events
+
+Event	Trigger	Subscribers
+
+message.created	Message committed	Channel participants
+message.updated	Message edited	Conversation participants
+message.deleted	Message deleted	Conversation participants
+reaction.changed	Reaction modified	Conversation participants
+poll.updated	Vote recorded	Poll participants
+idea.created	New proposal	Community
+idea.status_changed	Proposal transition	Community
+article.published	Article published	Community
+project.task_updated	Task changed	Project members
+event.created	Event scheduled	Community
+notification.created	Notification inserted	Recipient
+
+
+Use a stable event envelope:
+
+{
+  "event_id": "uuid",
+  "event_type": "message.created",
+  "community_id": "uuid",
+  "entity_id": "uuid",
+  "actor_id": "uuid",
+  "occurred_at": "2026-12-18T10:30:00Z",
+  "schema_version": 1,
+  "payload": {}
+}
+
+The payload should contain only information authorized for the recipients. Do not broadcast secrets, private attachment paths or unrestricted user data.
+
+7.3 Transient events
+
+These do not need permanent database records.
+
+Event	Purpose
+
+typing.started	User is typing
+typing.stopped	User stopped typing
+presence.online	User becomes active
+presence.away	User becomes inactive
+message.composing	Temporary composition state
+live.hand_raised	Audience requests to speak
+live.speaker_requested	Speaker request
+live.reaction	Live reaction
+live.participant_joined	Live room presence
+live.participant_left	Live room departure
+
+
+Typing indicators should expire automatically. Do not persist every typing event.
+
+7.4 Realtime channel naming
+
+Use scoped, opaque identifiers:
+
+community:{community_id}:activity
+channel:{channel_id}:messages
+conversation:{conversation_id}:messages
+live:{session_id}:presence
+live:{session_id}:stage
+
+The client must not gain access merely by subscribing to a channel name. Realtime authorization must be enforced server-side.
+
+For private conversations, validate conversation membership. For private channels, validate both community membership and the channel-specific permission.
+
+7.5 Reconnection protocol
+
+When an Android client reconnects:
+
+1. Reauthenticate if required.
+2. Re-establish subscriptions.
+3. Fetch records newer than the last synchronization cursor.
+4. Deduplicate events using stable IDs.
+5. Apply missed updates to Room.
+6. Retry eligible pending operations.
+7. Refresh presence.
+
+This is essential because realtime transports are not guaranteed message-delivery queues.
+
+Use PostgreSQL as the source of truth. If durable delivery of external events becomes important, introduce a transactional outbox table and a worker that publishes events after successful database commits.
+
+
+---
+
+8. LiveKit architecture
+
+Live communication is one of NexusLab's most technically demanding features.
+
+I recommend LiveKit because it provides the media infrastructure needed for group calls without requiring you to develop your own SFU.
+
+8.1 Three session modes
+
+image_group{"query":["modern audio voice chat room mobile app dark interface participant avatars"],"aspect_ratio":"3:4","layout":"carousel","num_per_query":1}
+
+Voice room
+
+Open discussion and group audio.
+
+image_group{"query":["video conferencing mobile app gallery view dark interface"],"aspect_ratio":"3:4","layout":"carousel","num_per_query":1}
+
+Video meeting
+
+Interactive meetings and screen sharing.
+
+image_group{"query":["live audio stage social app audience speaker interface dark theme"],"aspect_ratio":"3:4","layout":"carousel","num_per_query":1}
+
+Live stage
+
+Hosts, speakers and listeners.
+
+8.2 Session authorization
+
+The process should be:
+
+Android
+   |
+   | Request session access
+   v
+Supabase Edge Function
+   |
+   | Validate JWT
+   | Check community membership
+   | Check session state
+   | Check speaker permissions
+   v
+LiveKit Server API
+   |
+   | Generate short-lived access token
+   v
+Android
+   |
+   | Connect using authorized token
+   v
+LiveKit Room
+
+The LiveKit API secret must never be embedded in the application.
+
+8.3 Stage permissions
+
+For a live stage:
+
+Capability	Host	Speaker	Listener
+
+Join	Yes	Yes	Yes
+Publish audio	Yes	Yes	No
+Publish video	Yes	Configurable	No
+Invite speakers	Yes	No	No
+Raise hand	Yes	Yes	Yes
+Approve speaker requests	Yes	Optional	No
+Remove participant	Yes	Moderator if authorized	No
+End session	Yes	No	No
+
+
+Implement moderation on the backend and mirror those permissions in LiveKit grants.
+
+8.4 Android media engineering
+
+The Live module must support:
+
+- Microphone permissions.
+- Camera permissions.
+- Runtime permission denial.
+- Bluetooth audio routing.
+- Speaker and earpiece selection.
+- Background audio.
+- Audio focus.
+- Screen sharing.
+- Reconnection.
+- Network quality indicators.
+- Call notifications.
+- Foreground services where required.
+- Android 14+ foreground-service type and permission requirements.
+- Battery and bandwidth management.
+
+For Android 14 and newer, carefully implement the relevant microphone, camera and media-projection service requirements. Screen sharing must use Android's system-controlled capture consent.
+
+I would initially support a practical participant limit, then load-test and increase it based on actual LiveKit infrastructure and device performance.
+
+
+---
+
+9. API contracts
+
+The Android client should use two access patterns:
+
+- Supabase SDK for standard authenticated data operations.
+- Edge Functions for sensitive or multi-step business operations.
+
+Do not create an Edge Function for every database query. That adds latency and unnecessary backend maintenance.
+
+9.1 API conventions
+
+Base URL:
+
+https://YOUR_PROJECT.supabase.co/functions/v1
+
+Authentication:
+
+Authorization: Bearer USER_ACCESS_TOKEN
+Content-Type: application/json
+
+Response envelope:
+
+{
+  "success": true,
+  "data": {},
+  "error": null,
+  "request_id": "uuid"
+}
+
+Error envelope:
+
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "FORBIDDEN",
+    "message": "You do not have permission."
+  },
+  "request_id": "uuid"
+}
+
+Use appropriate HTTP status codes:
+
+- 200 — successful read/update.
+- 201 — resource created.
+- 202 — asynchronous operation accepted.
+- 400 — invalid request.
+- 401 — unauthenticated.
+- 403 — unauthorized.
+- 404 — resource unavailable.
+- 409 — conflict.
+- 422 — validation error.
+- 429 — rate limit exceeded.
+- 500 — unexpected server failure.
+
+9.2 Authentication contracts
+
+Endpoint	Method	Purpose
+
+invite-member	POST	Invite a member
+accept-invitation	POST	Validate invitation and complete enrollment
+revoke-invitation	POST	Revoke an invitation
+get-onboarding-state	POST	Retrieve onboarding status
+
+
+Invitation example:
+
+{
+  "community_id": "uuid",
+  "email": "member@example.com",
+  "role": "member",
+  "expires_in_hours": 72
+}
+
+Response:
+
+{
+  "success": true,
+  "data": {
+    "invitation_id": "uuid",
+    "status": "pending",
+    "expires_at": "2026-12-21T10:00:00Z"
+  }
+}
+
+The invitation link should be delivered through email. Never return a reusable invitation secret to an ordinary administrator API response.
+
+9.3 Messaging contracts
+
+Standard messaging operations use authenticated database access with RLS.
+
+For more complex operations, define:
+
+Operation	Purpose
+
+create-message	Validated message creation
+edit-message	Author-controlled editing
+delete-message	Controlled deletion
+mark-conversation-read	Read-state update
+create-poll	Create a message poll
+submit-poll-vote	Submit a validated vote
+
+
+Message request:
+
+{
+  "channel_id": "uuid",
+  "client_message_id": "uuid",
+  "content": "How does CSS Grid work?",
+  "content_format": "markdown",
+  "parent_message_id": null
+}
+
+For a DM, supply conversation_id instead of channel_id.
+
+The server must enforce the exactly-one-context rule, sender permissions, context membership and idempotency.
+
+9.4 Live session contracts
+
+Endpoint	Method	Purpose
+
+create-live-session	POST	Create session
+join-live-session	POST	Authorize participant and issue token
+leave-live-session	POST	Update participation
+request-to-speak	POST	Request stage access
+approve-speaker	POST	Approve a speaker
+remove-live-participant	POST	Remove participant
+end-live-session	POST	End the session
+
+
+Create request:
+
+{
+  "community_id": "uuid",
+  "title": "Understanding CSS Grid",
+  "type": "stage",
+  "scheduled_at": null
+}
+
+Join response:
+
+{
+  "success": true,
+  "data": {
+    "session_id": "uuid",
+    "livekit_url": "wss://YOUR_LIVEKIT_HOST",
+    "token": "SHORT_LIVED_TOKEN",
+    "expires_at": "2026-12-18T11:00:00Z",
+    "permissions": {
+      "publish_audio": false,
+      "publish_video": false,
+      "publish_data": true
+    }
+  }
+}
+
+The permissions must be calculated from actual server-side authorization. The example represents a listener, not a universal response.
+
+9.5 Knowledge and project contracts
+
+Endpoint	Purpose
+
+publish-article	Publish an article
+restore-article-version	Restore previous content
+convert-idea-to-project	Convert approved proposal
+assign-project-task	Assign responsibility
+complete-project-task	Change task status
+register-event	Register for a workshop
+process-attachment	Validate uploaded resource
+
+
+The idea-to-project operation should be transactional: create the project, transfer relevant metadata, register contributors where authorized and record the originating idea.
+
+9.6 Pagination and synchronization
+
+All collection endpoints should support cursor-based pagination.
+
+Example:
+
+{
+  "limit": 30,
+  "before": "2026-12-18T10:30:00Z",
+  "cursor_id": "uuid"
+}
+
+Use a stable ordering such as (created_at, id), not timestamps alone.
+
+Synchronization should use server-controlled cursors or a consistent timestamp-plus-ID watermark to prevent missing records when multiple records share the same timestamp.
+
+9.7 Error handling in Kotlin
+
+Use typed domain errors rather than allowing Supabase or Ktor exceptions to leak into Compose screens.
+
+sealed interface NexusResult<out T> {
+    data class Success<T>(
+        val data: T
+    ) : NexusResult<T>
+
+    data class Failure(
+        val error: NexusError
+    ) : NexusResult<Nothing>
+}
+
+sealed interface NexusError {
+    data object Unauthorized : NexusError
+    data object Forbidden : NexusError
+    data object NotFound : NexusError
+    data object Network : NexusError
+    data object Conflict : NexusError
+
+    data class Validation(
+        val message: String
+    ) : NexusError
+
+    data class Unknown(
+        val message: String
+    ) : NexusError
+}
+
+The repository maps vendor-specific errors into these domain errors. ViewModels expose UI states through StateFlow.
+
+10. Final UI and design system
+
+NexusLab should have its own visual identity. It should not look like a Discord clone with different colors.
+
+I recommend a dark-first developer workspace aesthetic, using restrained blue-violet accents, clear typography, subtle borders and consistent component behavior.
+
+10.1 Visual identity
+
+NexusLab
+
+Learn Together. Build Together. Think Beyond.
+
+
+---
+
+Dark theme palette
+
+These are starting design tokens, not mandatory final brand colors.
+
+Typography
+
+Use a typography system that distinguishes:
+
+- Display: dashboard headlines.
+- Headline: page and section headings.
+- Title: cards and dialogs.
+- Body: messages and articles.
+- Label: buttons and form labels.
+- Code: monospaced content.
+
+Recommended typefaces:
+
+- Inter or a compatible sans-serif for interface text.
+- JetBrains Mono for code and technical information.
+
+Shape and spacing
+
+Element	Recommendation
+
+Small controls	8 dp radius
+Cards	14–18 dp radius
+Dialogs	20 dp radius
+Large panels	20–24 dp radius
+Standard spacing	4 dp increments
+Touch targets	At least 48 dp
+Screen horizontal padding	16–20 dp
+Bottom navigation	Adaptive, five destinations
+
+
+Avoid using excessive gradients, glow effects or animations. A developer-oriented product needs excellent readability.
+
+10.2 Navigation design
+
+image_group{"query":["premium dark developer collaboration mobile app bottom navigation home dashboard UI","dark mobile messaging app channel list interface modern design","dark developer mobile profile dashboard application interface"],"aspect_ratio":"5:4"}
+
+The primary navigation:
+
+1. Home.
+2. Connect.
+3. Live.
+4. Explore.
+5. Profile.
+
+Explore contains Ideas, Knowledge, Lab, Projects and Events.
+
+On larger screens, the navigation transforms into a rail and a multi-pane layout.
+
+10.3 Detailed screen behavior
+
+Screen	Important interface elements
+
+Home	Activity feed, active rooms, upcoming events
+Connect	Space selector, channel list, unread indicators
+Channel	Message timeline, pinned resources, composer
+Thread	Parent message, replies, attachments
+DM	Conversation list and private chat
+Live	Active rooms, scheduled sessions, stage lobby
+Video meeting	Participant grid, controls, shared screen
+Ideas	Filters, proposal cards, status
+Knowledge	Search, categories, article reader
+Knowledge editor	Rich content blocks, Markdown, preview
+Lab	File explorer, code editor, experiment journal
+Projects	Board, milestones, contributors
+Events	Calendar, registration, event detail
+Profile	Skills, learning interests, contributions
+Administration	Members, invitations, roles, moderation
+
+
+10.4 Component library
+
+Create a reusable component catalog in core:designsystem.
+
+designsystem/
+├── color/
+│   ├── NexusColors.kt
+│   └── NexusTheme.kt
+│
+├── typography/
+│   ├── NexusTypography.kt
+│   └── NexusShapes.kt
+│
+├── components/
+│   ├── NexusButton.kt
+│   ├── NexusTextField.kt
+│   ├── NexusCard.kt
+│   ├── NexusAvatar.kt
+│   ├── NexusBadge.kt
+│   ├── NexusDialog.kt
+│   ├── NexusBottomBar.kt
+│   ├── NexusTopBar.kt
+│   ├── NexusEmptyState.kt
+│   ├── NexusErrorState.kt
+│   ├── NexusLoadingState.kt
+│   ├── NexusCodeBlock.kt
+│   ├── NexusMessageBubble.kt
+│   └── NexusFileAttachment.kt
+│
+└── preview/
+
+Each component must have light and dark previews, accessibility descriptions, disabled states and loading states where applicable.
+
+10.5 Messaging UI requirements
+
+The messaging experience deserves special attention.
+
+image_group{"query":["premium dark messaging interface code syntax highlighting mobile developer community","modern chat interface threaded replies code snippet dark mode mobile","dark mode mobile file attachment preview chat application UI"],"aspect_ratio":"5:4"}
+
+Message bubbles must support:
+
+- Markdown.
+- Syntax-highlighted code.
+- Inline code.
+- File attachments.
+- Image previews.
+- Reply previews.
+- Reactions.
+- Editing indicators.
+- Deleted-message states.
+- Thread counts.
+- Timestamps.
+- Sender identity.
+
+The composer should support attachment selection, code formatting, Markdown and message previews.
+
+Code blocks must have horizontal scrolling where appropriate and a copy action.
+
+10.6 Responsive behavior
+
+Even though Android is the first platform, Compose should support:
+
+- Compact phones.
+- Large phones.
+- Foldables.
+- Tablets.
+- Desktop-sized Android environments.
+
+Use WindowSizeClass and adaptive navigation rather than checking specific phone models.
+
+For a tablet, the Connect experience could show the channel list and conversation side by side.
+
+
+---
+
+11. Offline-first architecture
+
+This should be an actual engineering feature, not just caching a few screens.
+
+Use Room as the local source for the data currently displayed, with Supabase as the authoritative shared source.
+
+11.1 Local database
+
+Suggested Room entities:
+
+LocalProfile
+LocalCommunity
+LocalMembership
+LocalSpace
+LocalChannel
+LocalConversation
+LocalMessage
+LocalAttachment
+LocalReaction
+LocalBookmark
+LocalArticle
+LocalProject
+LocalEvent
+PendingOperation
+SyncCursor
+
+11.2 Synchronization model
+
+flowchart TD
+    A[User Action] --> B[Room Transaction]
+    B --> C[Update UI Immediately]
+    B --> D[Pending Operation]
+    D --> E{Network Available?}
+    E -->|No| F[Wait for Connectivity]
+    F --> E
+    E -->|Yes| G[Send to Backend]
+    G --> H{Accepted?}
+    H -->|Yes| I[Confirm Local State]
+    H -->|No| J[Classify Error]
+    J --> K[Retry or Show Conflict]
+    I --> L[Advance Sync Cursor]
+
+11.3 Conflict handling
+
+Use different strategies for different data types.
+
+Data	Conflict strategy
+
+Messages	Append-only, deduplicate by client ID
+Reactions	Set-based reconciliation
+Read receipts	Server-validated monotonic progress
+Articles	Optimistic concurrency and version history
+Project tasks	Version checking
+Profile	Last-write-wins for noncritical fields
+Attachments	Upload state machine
+Membership	Server authoritative
+
+
+Do not implement one universal synchronization algorithm for every resource.
+
+Attachment state machine
+
+LOCAL_PENDING
+      |
+      v
+UPLOADING
+      |
+      v
+SERVER_VALIDATING
+      |
+      v
+AVAILABLE
+
+On failure, preserve the local draft and expose a retry action.
+
+
+---
+
+12. Testing and quality assurance
+
+A project of this complexity requires testing at several levels.
+
+I would establish the test architecture before adding the major product features.
+
+12.1 Testing layers
+
+Layer	Tools	What it verifies
+
+Unit tests	JUnit, MockK	Business logic
+Flow tests	Turbine	StateFlow behavior
+Database tests	Room testing	Local persistence
+Repository tests	Fakes and integration tests	Data synchronization
+Compose tests	Compose UI Test	Screen interactions
+Backend tests	pgTAP	SQL and database behavior
+RLS tests	SQL integration tests	Authorization
+Edge Function tests	Deno test	Backend operations
+API tests	Ktor MockEngine	Network handling
+Media tests	LiveKit integration tests	Session behavior
+End-to-end	UI automation	Complete workflows
+
+
+12.2 Mandatory test scenarios
+
+Authentication
+
+- Valid invitation.
+- Invalid invitation.
+- Expired invitation.
+- Revoked invitation.
+- Already accepted invitation.
+- Invitation for another email.
+- Uninvited registration attempt.
+- Suspended or removed member.
+- Expired authentication session.
+
+Community security
+
+- Member accesses their own community.
+- Member cannot access another private community.
+- Member cannot access a private channel without permission.
+- Moderator cannot perform owner-only operations.
+- User cannot promote themselves.
+- Revoked members lose access immediately.
+
+Messaging
+
+- Message delivery.
+- Duplicate message prevention.
+- Message ordering.
+- Thread replies.
+- Editing and deletion.
+- File attachments.
+- Reaction synchronization.
+- Offline draft recovery.
+- Reconnection without duplicates.
+
+Live
+
+- Host creates a room.
+- Listener joins.
+- Speaker requests access.
+- Host approves speaker.
+- Unauthorized member cannot join.
+- Revoked token cannot connect.
+- Microphone permissions denied.
+- Camera permissions denied.
+- Network disconnection.
+- Screen-sharing consent.
+- Host ends session.
+- Participant leaves and reconnects.
+
+Knowledge and projects
+
+- Article publication.
+- Version history.
+- Article restoration.
+- Unauthorized article editing.
+- Idea voting restrictions.
+- Project creation.
+- Task assignment.
+- Invalid project membership.
+- Event registration.
+
+12.3 Security testing matrix
+
+Create at least three test identities:
+
+- Alice: community owner.
+- Bob: ordinary member.
+- Charlie: non-member.
+
+Then execute the same API operations with each identity.
+
+Example:
+
+Test	Alice	Bob	Charlie
+
+Read community	Allowed	Allowed	Denied
+Create channel	Allowed	Denied	Denied
+Send message in public channel	Allowed	Allowed	Denied
+Read private channel	Based on permission	Based on permission	Denied
+Invite member	Allowed	Denied	Denied
+Remove owner	Denied	Denied	Denied
+
+
+Also test cross-tenant attacks by supplying IDs belonging to another community.
+
+RLS tests must verify both visible rows and rejected inserts/updates/deletes. Merely testing that the application hides a screen is insufficient.
+
+12.4 Performance testing
+
+I would establish measurable targets.
+
+Operation	Initial target
+
+Local screen rendering	No avoidable main-thread blocking
+Cached message display	Immediate local rendering
+Standard API response	p95 under 500 ms under defined test conditions
+Message delivery	p95 under 1 second under defined network conditions
+Realtime reconnect	Recover without lost persisted records
+Room synchronization	Incremental, not full-table reload
+Crash-free sessions	Target 99.5% or higher during early production
+
+
+These are engineering targets, not claims about existing performance. They must be measured against a documented network, device and backend environment.
+
+For load tests, use realistic concurrent users, channel sizes, message rates and media participants.
+
+
+---
+
+13. GitHub repository and CI/CD
+
+NexusLab should be maintainable through GitHub from the beginning.
+
+I recommend the repository structure:
+
+NexusLab/
+├── app/
+├── core/
+├── feature/
+├── data/
+├── integrations/
+├── supabase/
+├── docs/
+├── scripts/
+├── .github/
+│   ├── workflows/
+│   │   ├── android-ci.yml
+│   │   ├── backend-ci.yml
+│   │   ├── security-checks.yml
+│   │   ├── release.yml
+│   │   └── dependency-updates.yml
+│   │
+│   ├── ISSUE_TEMPLATE/
+│   └── pull_request_template.md
+│
+├── .editorconfig
+├── .gitignore
+├── .env.example
+├── README.md
+├── CONTRIBUTING.md
+├── LICENSE
+├── SECURITY.md
+└── settings.gradle.kts
+
+13.1 Branch strategy
+
+Use:
+
+main
+  |
+  ├── develop
+  │     |
+  │     ├── feature/auth
+  │     ├── feature/messaging
+  │     ├── feature/livekit
+  │     ├── feature/knowledge
+  │     └── feature/projects
+  │
+  ├── release/1.0.0
+  │
+  └── hotfix/*
+
+For a small team, avoid excessive long-lived branches. Feature branches should be short-lived and merged through pull requests.
+
+13.2 Pull request requirements
+
+Every pull request should include:
+
+- Feature or bug description.
+- Related issue.
+- Screenshots for UI changes.
+- Database migration information.
+- Security impact.
+- Tests performed.
+- Breaking changes, if any.
+
+Require at least one independent review before merging into main.
+
+For RLS or authentication changes, require additional security review.
+
+13.3 Android CI workflow
+
+The Android workflow should execute:
+
+1. Checkout.
+2. JDK setup.
+3. Gradle setup.
+4. Dependency caching.
+5. Kotlin compilation.
+6. Unit tests.
+7. Android lint.
+8. Compose or instrumentation tests where supported.
+9. Debug APK assembly.
+10. Artifact upload.
+
+Example:
+
+name: NexusLab Android CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify Kotlin
+        run: ./gradlew --no-daemon compileDebugKotlin
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Android lint
+        run: ./gradlew --no-daemon lintDebug
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexuslab-debug
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+Pin third-party Actions to reviewed commit SHAs for production workflows. The version tags above are illustrative. Also verify that the Android module's actual build variants and task names match the workflow.
+
+13.4 Backend CI workflow
+
+Backend checks should include:
+
+1. Install Supabase CLI.
+2. Start local Supabase services.
+3. Apply all migrations from an empty database.
+4. Run database schema validation.
+5. Execute pgTAP tests.
+6. Run RLS authorization tests.
+7. Test Edge Functions.
+8. Validate function types and formatting.
+9. Check migration drift.
+10. Report results.
+
+Do not deploy production migrations automatically from every feature branch.
+
+Deploy staging migrations after successful validation. Production migrations should run through a controlled release workflow.
+
+13.5 Release automation
+
+I recommend:
+
+- v0.x.x — early development.
+- v1.0.0 — first stable release.
+- v1.x.x — feature additions.
+- v2.0.0 — breaking architectural or API changes.
+
+The release workflow should:
+
+1. Validate the version tag.
+2. Run all tests.
+3. Build a release APK.
+4. Sign the APK using protected GitHub secrets.
+5. Generate release notes.
+6. Create a GitHub Release.
+7. Attach the APK.
+8. Preserve build metadata and checksums.
+
+Keep signing material and passwords in GitHub Actions secrets. Never commit the keystore, private signing credentials or production configuration files.
+
+13.6 Recommended GitHub secrets
+
+Secret	Purpose
+
+SUPABASE_ACCESS_TOKEN	Controlled deployment
+SUPABASE_PROJECT_REF_STAGING	Staging project
+SUPABASE_PROJECT_REF_PRODUCTION	Production project
+LIVEKIT_API_KEY_STAGING	Staging media credentials
+LIVEKIT_API_SECRET_STAGING	Staging media credentials
+ANDROID_KEYSTORE_B64	Release signing
+ANDROID_STORE_PASSWORD	Keystore password
+ANDROID_KEY_PASSWORD	Key password
+
+
+Production LiveKit credentials and service-role keys should be configured in the respective backend secret stores, not exposed to the Android build.
+
+
+---
+
+14. Operational and monitoring architecture
+
+This is often overlooked in student-developed systems.
+
+Even if NexusLab begins with twelve members, it should be possible to identify why something failed.
+
+I would implement:
+
+Android observability
+
+- Structured logging.
+- Crash reporting.
+- Network failure tracking.
+- Screen-level performance metrics.
+- Realtime connection state.
+- Offline synchronization diagnostics.
+
+Backend observability
+
+- Edge Function request IDs.
+- PostgreSQL slow query analysis.
+- Authentication failures.
+- Storage errors.
+- Realtime connection metrics.
+- LiveKit room and participant metrics.
+
+Operational controls
+
+- Database backups.
+- Migration rollback planning.
+- Staging environment.
+- Rate limiting.
+- Attachment quotas.
+- User suspension.
+- Audit logs.
+- Incident documentation.
+
+Use a privacy-conscious crash reporting configuration. Do not send private message content, invitation tokens, access tokens or sensitive documents into diagnostic logs.
+
+14.1 Important failure scenarios
+
+Failure	Expected behavior
+
+Supabase unavailable	Show cached data and offline state
+LiveKit unavailable	Messaging remains functional
+FCM unavailable	In-app notifications still work
+Storage unavailable	Preserve attachment draft
+Network interruption	Queue eligible operations
+Session token expires	Request a new authorized token
+Database migration fails	Stop deployment and preserve previous version
+User loses membership	Revoke subsequent resource access
+
+
+The application should degrade gracefully instead of collapsing when one external service becomes unavailable.
+
+15. Implementation roadmap and milestones
+
+I would divide development into nine engineering milestones. Each milestone must produce a working, testable part of NexusLab.
+
+The order matters because authentication and authorization affect almost every other feature.
+
+NexusLab engineering roadmap
+
+Recommended development sequence
+
+1. M0 — Engineering foundation
+
+   (Architecture)
+
+   - Initialize GitHub repository.
+   - Configure Gradle multi-module project.
+   - Establish design system.
+   - Configure Supabase environments.
+   - Create migration infrastructure.
+   - Set up CI.
+   - Establish coding conventions.
+
+   Exit condition: Clean project builds, tests execute and migrations apply locally.
+
+2. M1 — Identity and community
+
+   - Invitation-only authentication.
+   - Profiles.
+   - Community creation.
+   - Membership management.
+   - Roles and permissions.
+   - Onboarding.
+   - Administration.
+
+   Exit condition: Owner can invite members and securely manage the private community.
+
+3. M2 — Connect and messaging
+
+   - Spaces and channels.
+   - Direct conversations.
+   - Messaging.
+   - Threads.
+   - Reactions.
+   - Attachments.
+   - Read receipts.
+   - Realtime synchronization.
+
+   Exit condition: Members can communicate reliably.
+
+4. M3 — Live communication
+
+   - LiveKit integration.
+   - Voice rooms.
+   - Video meetings.
+   - X-style live stages.
+   - Speaker management.
+   - Screen sharing.
+   - Session scheduling.
+
+   Exit condition: The group can conduct live technical discussions.
+
+5. M4 — Knowledge and ideas
+
+   - Idea proposals.
+   - Voting and discussions.
+   - Knowledge articles.
+   - Markdown rendering.
+   - Article editing.
+   - Version history.
+   - Resource library.
+
+   Exit condition: Discussions can become permanent technical knowledge.
+
+6. M5 — Projects and Lab
+
+   - Experiment journals.
+   - Code sharing.
+   - Project creation.
+   - Task assignments.
+   - Milestones.
+   - GitHub integration.
+   - Code review.
+
+   Exit condition: Members can collaboratively build and document software.
+
+7. M6 — Events and community intelligence
+
+   - Workshop scheduling.
+   - Calendar.
+   - Attendance.
+   - Member skills.
+   - Learning contributions.
+   - Community activity.
+   - Search improvements.
+
+   Exit condition: The application supports a complete recurring learning program.
+
+8. M7 — Offline and production reliability
+
+   - Room synchronization.
+   - Background uploads.
+   - Conflict handling.
+   - Performance optimization.
+   - Security audit.
+   - Load testing.
+   - Backup and recovery.
+
+   Exit condition: Production-quality reliability under realistic usage.
+
+9. M8 — AI expansion
+
+   (Future phase)
+
+   - AI provider abstraction.
+   - BYOK configuration.
+   - Ask Nexus.
+   - Knowledge retrieval.
+   - Discussion summaries.
+   - Meeting assistance.
+   - AI code explanations.
+
+   Exit condition: AI enhances the established platform without becoming a dependency for its core functionality.
+
+15.1 Suggested release milestones
+
+Release	Scope
+
+0.1.0	Project foundation
+0.2.0	Authentication and community
+0.3.0	Messaging and threads
+0.4.0	Voice and video
+0.5.0	Knowledge and ideas
+0.6.0	Projects and Lab
+0.7.0	Events and offline improvements
+0.9.0	Production candidate
+1.0.0	Stable initial platform
+
+
+These are release gates, not arbitrary deadlines. Do not advance a release simply because its calendar date arrives.
+
+
+---
+
+16. Initial product acceptance criteria
+
+Before declaring NexusLab v1.0 ready, I would require these conditions.
+
+Area	Acceptance requirement
+
+Registration	Uninvited users cannot join
+Membership	Invitations are secure and expire
+Community	Private community access is enforced
+Messaging	Messages persist and synchronize
+Threads	Replies remain connected to parent messages
+Files	Uploads and downloads respect permissions
+Live	Authorized users can join and communicate
+Stage	Host can control speaker access
+Knowledge	Articles can be created and versioned
+Ideas	Proposals can be discussed and evaluated
+Notifications	Relevant events reach their recipients
+Offline	Previously synchronized content remains available
+Security	Cross-community access tests pass
+CI	Required tests pass before merging
+Release	Signed APK can be generated reproducibly
+
+
+One particularly important condition: a member removed from a community must lose access to private resources, including active realtime subscriptions and subsequent file downloads. Revocation must not rely on waiting for the next application restart.
+
+
+---
+
+17. Technical risks and decisions to address before production
+
+There are a few engineering issues I would explicitly track rather than pretending the architecture is already production-ready.
+
+Risk	Mitigation
+
+RLS complexity	Centralized authorization helpers and pgTAP tests
+Realtime message loss	Database synchronization and event recovery
+Media infrastructure cost	Participant limits and infrastructure monitoring
+Large file uploads	Upload limits and background transfer
+Concurrent article editing	Version checks and conflict resolution
+Code execution vulnerabilities	Isolated execution service
+Notification duplication	Idempotency and deduplication
+Tenant leakage	Composite foreign keys and cross-tenant tests
+Android SDK compatibility	Device and API-level testing
+Backend vendor dependency	Repository and integration abstractions
+
+
+Two corrections before turning the SQL into executable production migrations
+
+1. channel_pins should be created after messages, because it references the message table.
+2. The schema examples establish the planned entities and relationships, but the migration implementation still needs the remaining composite foreign keys, unique constraints, deletion rules, update triggers, complete per-table RLS policies, storage policies and authorization tests. The policy matrix is the specification for those policies, not a substitute for implementing them.
+
+I would also introduce a transactional outbox, server-side audit functions and an explicit membership-revocation procedure before production.
+
+This distinction matters: a well-designed schema is not automatically a secure deployed backend.
+
+
+---
+
+18. The actual first development sprint
+
+I would not start by implementing chat.
+
+I would start with a foundation that prevents us from having to rebuild the project later.
+
+Sprint 0 — NexusLab initialization
+
+(Start here)
+
+Repository and engineering setup
+
+Sprint checklist /
+
+[Copy sprint checklist]
+
+
+---
+
+19. Final architectural decisions
+
+These are the decisions I would freeze in docs/ARCHITECTURE.md.
+
+NexusLab
+
+(Architecture baseline)
+
+Product identity
+
+Collaborative technology-learning and development platform.
+
+Android
+
+Kotlin, Jetpack Compose, Material 3, Hilt, Clean Architecture, Room and WorkManager.
+
+Backend
+
+Supabase Auth, PostgreSQL, RLS, Realtime, Storage and Edge Functions.
+
+Communication
+
+Persistent messaging, threads, private conversations, presence and push notifications.
+
+Live
+
+LiveKit voice, video, stage sessions and screen sharing.
+
+Knowledge
+
+Technical articles, ideas, resource library and version history.
+
+Development
+
+Gradle multi-module, GitHub, automated testing and signed releases.
+
+AI
+
+Deferred. The architecture must allow it to be integrated later without restructuring the core application.
+
+Scalability
+
+Multi-community data model from day one, even though the first deployment has one private community.
+
+My final recommendation
+
+There is something particularly important about this project: NexusLab itself should be developed using the collaborative engineering principles it intends to promote.
+
+Your group can use the repository to learn Kotlin, PostgreSQL, API design, Git, CI/CD, security engineering, realtime architecture and Android development while actually building the platform.
+
+You are not just learning these technologies independently. You are using them together to build a real system.
+
+I would make one final engineering rule: every significant feature must have a design document, implementation, automated tests and a demonstration before it is considered complete.
+
+That will make NexusLab both a useful product and a long-term technical learning project.
+
+The next concrete deliverable should be the NexusLab v0.1.0 source-code foundation: a complete Android multi-module starter, Supabase migration repository, initial invitation-based authentication, community membership and GitHub CI. This gives us a working base before we begin messaging and LiveKit integration.

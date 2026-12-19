@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">NexusLab</string>
+    <string name="app_tagline">Learn Together. Build Together. Think Beyond.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_connect">Connect</string>
+    <string name="nav_live">Live</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_profile">Profile</string>
+    <string name="cd_nexus_logo">NexusLab logo</string>
+    <string name="cd_hero_banner">NexusLab collaborative workspace banner</string>
+    <string name="cd_live_stage_bg">Live audio stage studio background</string>
+    <string name="cd_knowledge_cover">Technical architecture cover artwork</string>
+    <string name="cd_invite_gate">Private workspace security emblem</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_copy_code">Copy code snippet</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_notifications">Notifications</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_bookmark">Toggle bookmark</string>
+    <string name="cd_sync_workspace">Sync workspace</string>
+    <string name="local_mode_label">Local offline workspace · Supabase pending</string>
+</resources>
